@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "System music widget",
+    "description": "Shows and controls the music playing on this PC: artwork, track details, playback controls, system volume and progress.",
+    "detail": "docs/DETAIL.md"
+  }
+}

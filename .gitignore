@@ -1,0 +1,11 @@
+# Build output and local test data
+dist/
+*.zip
+_music-test/
+node_modules/
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+*.bak
+*.bak-*
