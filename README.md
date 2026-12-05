@@ -18,7 +18,7 @@
 
 ## 安装
 
-1. 从 [Releases](https://github.com/Harry-FXH/dsh-music-control/releases) 下载最新的 `dsh-music-widget-*.zip`。
+1. 从 [Releases](https://github.com/Harry-FXH/dsh-music-widget/releases) 下载最新的 `dsh-music-widget-*.zip`。
 2. 解压后双击 `install.cmd`，或右键 `install.ps1` 选择“使用 PowerShell 运行”。
 3. 完全退出并重新启动 DeepSeek Harness。
 4. 在侧边栏底部看到控件即安装完成。
