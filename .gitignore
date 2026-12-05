@@ -1,6 +1,6 @@
-# Build output and local test data
-dist/
-*.zip
+# Build output; only release archives are tracked
+dist/*
+!dist/dsh-music-widget-*.zip
 _music-test/
 node_modules/
 
