@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
     const PANEL_PLAYER_KEY = '__dshMusicPlayer'
     const PANEL_POLL_MS = 320
     const EDGE = 8
-    const VERSION = '1.7.0'
+    const VERSION = '1.7.1'
     const FEEDBACK_URL = 'https://github.com/Harry-FXH/dsh-music-widget/issues/new'
 
     const dictionaries = {
@@ -393,7 +393,7 @@ window.__ModuleLoader__.load({
         text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
       }
       .mw-settings {
-        width: 274px;
+        width: 264px;
         max-height: calc(100vh - 24px);
         overflow-y: auto;
         padding: 12px;
@@ -1401,11 +1401,15 @@ window.__ModuleLoader__.load({
 
     function SettingsPanel({ t, config, onChange, anchor, onClose, floatOpen, onToggleFloat, onShowGuide }) {
       const [showAbout, setShowAbout] = React.useState(false)
-      const right = Math.max(8, window.innerWidth - anchor.right)
+      const width = 264
+      const left = Math.min(
+        Math.max(8, anchor.right - width),
+        Math.max(8, window.innerWidth - width - 8),
+      )
       const bottom = Math.max(8, window.innerHeight - anchor.top + 8)
       return ReactDOM.createPortal(h('div', {
         className: 'mw-settings',
-        style: { position: 'fixed', right: `${right}px`, bottom: `${bottom}px` },
+        style: { position: 'fixed', left: `${left}px`, bottom: `${bottom}px` },
         role: 'dialog',
         'aria-modal': 'false',
         'aria-label': t('settings'),
