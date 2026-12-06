@@ -84,6 +84,18 @@ $badge.BackColor = [System.Drawing.Color]::FromArgb(32, 36, 48)
 $badge.ForeColor = [System.Drawing.Color]::FromArgb(200, 206, 224)
 $form.Controls.Add($badge)
 
+$spinner = New-Object System.Windows.Forms.Label
+$spinner.Location = New-Object System.Drawing.Point(304, 87)
+$spinner.Size = New-Object System.Drawing.Size(22, 22)
+$spinner.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
+$spinner.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 11, [System.Drawing.FontStyle]::Bold)
+$spinner.ForeColor = [System.Drawing.Color]::FromArgb(86, 160, 255)
+$spinner.BackColor = [System.Drawing.Color]::Transparent
+$spinner.Text = '◜'
+$spinner.Visible = $false
+$form.Controls.Add($spinner)
+$spinner.BringToFront()
+
 $speaker = New-Object System.Windows.Forms.Label
 $speaker.Location = New-Object System.Drawing.Point(14, 137)
 $speaker.Size = New-Object System.Drawing.Size(26, 20)
@@ -140,12 +152,39 @@ function Format-Time([double]$sec) {
   return ('{0}:{1:00}' -f [int]($s / 60), ($s % 60))
 }
 
+$script:pendingCommands = New-Object System.Collections.ArrayList
+$script:spinFrame = 0
+
+$spinTimer = New-Object System.Windows.Forms.Timer
+$spinTimer.Interval = 90
+$spinTimer.Add_Tick({
+  $script:spinFrame = ($script:spinFrame + 1) % 4
+  $spinner.Text = @('◜', '◝', '◞', '◟')[$script:spinFrame]
+  foreach ($entry in @($script:pendingCommands)) {
+    if ($entry.Task.IsCompleted) {
+      try { [void]$entry.Task.GetAwaiter().GetResult() } catch { }
+      $entry.Client.Dispose()
+      [void]$script:pendingCommands.Remove($entry)
+    }
+  }
+  if ($script:pendingCommands.Count -eq 0) {
+    $spinner.Visible = $false
+    $spinTimer.Stop()
+  }
+})
+
 function Invoke-FloatCommand([string]$action, $value = $null) {
   try {
     $body = @{ action = $action }
     if ($null -ne $value) { $body.value = $value }
     $json = $body | ConvertTo-Json -Compress
-    Invoke-RestMethod -Method Post -Uri "$base/music-widget/float/command?token=$token" -ContentType 'application/json' -Body $json -TimeoutSec 2 | Out-Null
+    $client = New-Object System.Net.WebClient
+    $client.Headers['Content-Type'] = 'application/json'
+    $task = $client.UploadStringTaskAsync("$base/music-widget/float/command?token=$token", 'POST', $json)
+    [void]$script:pendingCommands.Add([pscustomobject]@{ Task = $task; Client = $client })
+    $spinner.Visible = $true
+    $spinner.BringToFront()
+    if (-not $spinTimer.Enabled) { $spinTimer.Start() }
   } catch { }
 }
 
