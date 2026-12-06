@@ -1910,6 +1910,26 @@ window.__ModuleLoader__.load({
         if (!(root instanceof HTMLElement) || root.getClientRects().length === 0) clickPanelEntry()
       }
 
+      const checkFloatOpen = async () => {
+        try {
+          const response = await fetch('/music-widget/float/status', { cache: 'no-store' })
+          if (!response.ok) return null
+          const payload = await response.json()
+          return payload && payload.ok ? Boolean(payload.open) : null
+        } catch {
+          return null
+        }
+      }
+
+      const closeFloatingWindow = async () => {
+        try {
+          await fetch('/music-widget/float/close', { method: 'POST' })
+        } catch { }
+        disposeFloat(true)
+        setFloatOpen(false)
+        setSettingsAnchor(null)
+      }
+
       const disposeFloat = React.useCallback((closeWindow = true) => {
         const current = floatRef.current
         if (current === null) return
@@ -2015,6 +2035,21 @@ window.__ModuleLoader__.load({
         return () => {
           document.removeEventListener('pointerdown', onPointerDown)
           document.removeEventListener('keydown', onKeyDown)
+        }
+      }, [settingsAnchor])
+
+      React.useEffect(() => {
+        if (settingsAnchor === null) return undefined
+        let alive = true
+        const refresh = async () => {
+          const open = await checkFloatOpen()
+          if (alive && open !== null) setFloatOpen(open)
+        }
+        void refresh()
+        const timer = setInterval(refresh, 1600)
+        return () => {
+          alive = false
+          clearInterval(timer)
         }
       }, [settingsAnchor])
 
@@ -2358,9 +2393,17 @@ window.__ModuleLoader__.load({
             onChange: updateConfig,
             onClose: () => setSettingsAnchor(null),
             floatOpen,
-            onToggleFloat: () => {
-              if (floatOpen) disposeFloat(true)
-              else void openFloatingWindow()
+            onToggleFloat: async () => {
+              if (floatOpen) {
+                const open = await checkFloatOpen()
+                if (open === false) {
+                  setFloatOpen(false)
+                  return
+                }
+                await closeFloatingWindow()
+                return
+              }
+              await openFloatingWindow()
             },
             onShowGuide: () => {
               setSettingsAnchor(null)

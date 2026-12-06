@@ -78,6 +78,17 @@ function powershellPath() {
   return join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 }
 
+function isFloatRunning() {
+  try {
+    const out = execFileSync('tasklist.exe', [
+      '/FI', 'IMAGENAME eq float-window.exe', '/NH',
+    ], { encoding: 'utf8', windowsHide: true, timeout: 3000 })
+    return /float-window\.exe/i.test(out)
+  } catch {
+    return false
+  }
+}
+
 function killFloat() {
   try {
     execFileSync(powershellPath(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', [
@@ -219,6 +230,16 @@ export function registerFloat(ctx) {
       sendJson(res, 200, { ok: true })
     },
   }), 'music-widget: float close')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/music-widget/float/status',
+    handler: async (req, res) => {
+      if (req.method !== 'GET') { res.writeHead(405); res.end(); return }
+      if (!authorize(ctx, req, res)) return
+      sendJson(res, 200, { ok: true, open: isFloatRunning() })
+    },
+  }), 'music-widget: float status')
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
