@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PAGE = join(HERE, 'float.html')
-const WINDOW_SCRIPT = join(HERE, 'float-window.ps1')
+const WINDOW_EXE = join(HERE, 'float-window.exe')
 const TOKEN = randomBytes(18).toString('hex')
 const ACTIONS = new Set(['prev', 'next', 'toggle', 'seek', 'volume', 'mute'])
 const MAX_BODY = 65536
@@ -81,6 +81,7 @@ function powershellPath() {
 function killFloat() {
   try {
     execFileSync(powershellPath(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', [
+      "Get-Process float-window -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue;",
       "$p = Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | " +
       "Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*float-window.ps1*' };",
       "$p | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
@@ -229,11 +230,9 @@ export function registerFloat(ctx) {
       const url = `http://${host}/music-widget/float?token=${TOKEN}`
       try {
         closeFloat()
-        const child = spawn(powershellPath(), [
-          '-NoLogo', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden',
-          '-ExecutionPolicy', 'Bypass',
-          '-File', WINDOW_SCRIPT, '-Url', url,
-        ], { detached: true, stdio: 'ignore', windowsHide: true })
+        const child = spawn(WINDOW_EXE, ['-Url', url], {
+          detached: true, stdio: 'ignore',
+        })
         child.unref()
         sendJson(res, 200, { ok: true, url })
       } catch (error) {

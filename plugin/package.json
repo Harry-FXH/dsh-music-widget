@@ -16,6 +16,7 @@
     "float.js",
     "float.html",
     "float-window.ps1",
+    "float-window.exe",
     "helper.ps1",
     "cordis.patch.yml",
     "locale/*.json",
