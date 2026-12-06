@@ -229,9 +229,9 @@ export function registerFloat(ctx) {
       const url = `http://${host}/music-widget/float?token=${TOKEN}`
       try {
         closeFloat()
-        const child = spawn('cmd.exe', [
-          '/c', 'start', '', powershellPath(),
-          '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+        const child = spawn(powershellPath(), [
+          '-NoLogo', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden',
+          '-ExecutionPolicy', 'Bypass',
           '-File', WINDOW_SCRIPT, '-Url', url,
         ], { detached: true, stdio: 'ignore', windowsHide: true })
         child.unref()
