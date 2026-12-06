@@ -131,6 +131,8 @@ $form.Controls.Add($seek)
 
 $state = $null
 $lastCover = ''
+$script:volDragging = $false
+$script:seekDragging = $false
 
 function Format-Time([double]$sec) {
   if ($sec -lt 0 -or [double]::IsNaN($sec)) { return '0:00' }
@@ -143,13 +145,13 @@ function Invoke-FloatCommand([string]$action, $value = $null) {
     $body = @{ action = $action }
     if ($null -ne $value) { $body.value = $value }
     $json = $body | ConvertTo-Json -Compress
-    Invoke-RestMethod -Method Post -Uri "$base/music-widget/float/command?token=$token" -ContentType 'application/json' -Body $json -TimeoutSec 4 | Out-Null
+    Invoke-RestMethod -Method Post -Uri "$base/music-widget/float/command?token=$token" -ContentType 'application/json' -Body $json -TimeoutSec 2 | Out-Null
   } catch { }
 }
 
 function Refresh-Float {
   try {
-    $res = Invoke-RestMethod -Uri "$base/music-widget/float/state?token=$token" -TimeoutSec 4
+    $res = Invoke-RestMethod -Uri "$base/music-widget/float/state?token=$token" -TimeoutSec 1
     $script:state = $res.state
     if (-not $state -or -not $state.hasSession) {
       $title.Text = 'DSH Music'
@@ -163,13 +165,15 @@ function Refresh-Float {
     $artist.Text = [string]$state.artist
     $play.Text = if ($state.playing) { '⏸' } else { '▶' }
     $badge.Text = if ($state.source -eq 'panel') { 'DSH' } else { 'SYS' }
-    if (-not $seek.Focused) {
+    if (-not $script:seekDragging -and -not $seek.Focused) {
       $seek.Value = [Math]::Max(0, [Math]::Min(1000, [int](($state.position / [Math]::Max(1, $state.duration)) * 1000)))
     }
     $cur.Text = Format-Time $state.position
     $dur.Text = Format-Time $state.duration
-    $vol.Value = [Math]::Max(0, [Math]::Min(100, [int]([double]$state.volume * 100)))
-    $volValue.Text = [string]$vol.Value
+    if (-not $script:volDragging) {
+      $vol.Value = [Math]::Max(0, [Math]::Min(100, [int]([double]$state.volume * 100)))
+      $volValue.Text = [string]$vol.Value
+    }
     if ($state.coverUrl -and $state.coverUrl -ne $lastCover) {
       $script:lastCover = [string]$state.coverUrl
       try {
@@ -185,15 +189,24 @@ function Refresh-Float {
 }
 
 $timer = New-Object System.Windows.Forms.Timer
-$timer.Interval = 500
+$timer.Interval = 800
 $timer.Add_Tick({ Refresh-Float })
 $timer.Start()
 
 $prev.Add_Click({ Invoke-FloatCommand 'prev' })
 $next.Add_Click({ Invoke-FloatCommand 'next' })
 $play.Add_Click({ Invoke-FloatCommand 'toggle' })
-$vol.Add_MouseUp({ Invoke-FloatCommand 'volume' ([double]$vol.Value / 100) })
-$seek.Add_MouseUp({ if ($state -and $state.duration) { Invoke-FloatCommand 'seek' ([double]$state.duration * $seek.Value / 1000) } })
+$vol.Add_MouseDown({ $script:volDragging = $true })
+$vol.Add_ValueChanged({ $volValue.Text = [string]$vol.Value })
+$vol.Add_MouseUp({
+  $script:volDragging = $false
+  Invoke-FloatCommand 'volume' ([double]$vol.Value / 100)
+})
+$seek.Add_MouseDown({ $script:seekDragging = $true })
+$seek.Add_MouseUp({
+  $script:seekDragging = $false
+  if ($state -and $state.duration) { Invoke-FloatCommand 'seek' ([double]$state.duration * $seek.Value / 1000) }
+})
 $speaker.Add_Click({ Invoke-FloatCommand 'mute' })
 
 $form.Add_Shown({
