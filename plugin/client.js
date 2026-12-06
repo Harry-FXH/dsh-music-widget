@@ -11,9 +11,13 @@ window.__ModuleLoader__.load({
     const COMMAND_URL = '/music-widget/command'
     const POSITION_KEY = 'dsh-music-widget.position.v3'
     const MODE_KEY = 'dsh-music-widget.mode.v1'
+    const CONFIG_KEY = 'dsh-music-widget.config.v1'
+    const GUIDE_KEY = 'dsh-music-widget.guide.v1'
     const PANEL_PLAYER_KEY = '__dshMusicPlayer'
     const PANEL_POLL_MS = 320
     const EDGE = 8
+    const VERSION = '1.7.0'
+    const FEEDBACK_URL = 'https://github.com/Harry-FXH/dsh-music-widget/issues/new'
 
     const dictionaries = {
       zh: {
@@ -55,6 +59,38 @@ window.__ModuleLoader__.load({
         seekForward: '前进',
         seconds: '秒',
         stepSeconds: '每次调整秒数',
+        settings: '设置',
+        close: '关闭',
+        about: '关于',
+        version: '版本',
+        swapClicks: '左右键操作反转',
+        swapClicksHint: '封面和音量按钮的左右键作用互换',
+        startupPage: '启动时默认页',
+        startupNone: '保持关闭',
+        startupHome: '音乐主页',
+        startupLyrics: '歌词页',
+        timeDefault: '时间后项默认',
+        timeTotal: '显示总时长',
+        timeRemaining: '显示剩余时间',
+        floatingWindow: '显示悬浮窗',
+        closeFloating: '关闭悬浮窗',
+        floatingUnavailable: '当前环境不支持独立悬浮窗',
+        floatingOpen: '悬浮窗已打开',
+        usageGuide: '使用说明',
+        feedback: '提交反馈',
+        feedbackHint: '在 GitHub 仓库提交 Issue',
+        guideTitle: '欢迎使用 DSH 音乐控件',
+        guideLead: '一个贴在侧边栏底部的透明播放器，支持 dsh-music-panel 与 Windows 系统播放器。',
+        guidePanel: '已适配 dsh-music-panel：优先读取它的播放状态、封面和歌曲高潮；没有面板时自动回退到系统播放器。',
+        guideCover: '封面：左键打开歌词页，右键打开音乐主页（可在设置中反转）。',
+        guideControls: '控制：上一首 / 播放暂停 / 下一首；右侧 SYS / DSH 切换系统与插件。',
+        guideBars: '音量：左键静音，右键切换系统/插件音量；进度条下方的三角是高潮起点，点击可跳转。',
+        guideTime: '时间行：点击总时长切换剩余时间，← 5 10 30 → 可快速跳转。',
+        guideStart: '开始使用',
+        guideReopen: '再次查看使用说明',
+        guideDontShow: '不再自动显示',
+        volumeValue: '音量值',
+        panelHome: '音乐主页',
       },
       en: {
         previous: 'Previous',
@@ -95,6 +131,38 @@ window.__ModuleLoader__.load({
         seekForward: 'Forward',
         seconds: 'seconds',
         stepSeconds: 'Seconds per adjustment',
+        settings: 'Settings',
+        close: 'Close',
+        about: 'About',
+        version: 'Version',
+        swapClicks: 'Swap left/right click',
+        swapClicksHint: 'Swap primary and secondary click actions for cover and volume',
+        startupPage: 'Default page at startup',
+        startupNone: 'Keep closed',
+        startupHome: 'Music home',
+        startupLyrics: 'Lyrics',
+        timeDefault: 'Trailing time shows',
+        timeTotal: 'Total duration',
+        timeRemaining: 'Remaining time',
+        floatingWindow: 'Show floating window',
+        closeFloating: 'Close floating window',
+        floatingUnavailable: 'This environment cannot open a floating window',
+        floatingOpen: 'Floating window opened',
+        usageGuide: 'Usage guide',
+        feedback: 'Send feedback',
+        feedbackHint: 'Open an issue on the GitHub repository',
+        guideTitle: 'Welcome to DSH Music Widget',
+        guideLead: 'A transparent player docked at the bottom of the sidebar, supporting dsh-music-panel and Windows system media.',
+        guidePanel: 'dsh-music-panel is preferred: its playback state, artwork and chorus time are used first, with the system player as fallback.',
+        guideCover: 'Cover: left-click for lyrics, right-click for the music home (swappable in Settings).',
+        guideControls: 'Controls: previous / play-pause / next; SYS and DSH switch between system and plugin players.',
+        guideBars: 'Volume: left-click mutes, right-click switches system/plugin volume. The triangle under the progress bar marks the chorus and seeks to it.',
+        guideTime: 'Time row: click the trailing time to show remaining; ← 5 10 30 → seeks quickly.',
+        guideStart: 'Get started',
+        guideReopen: 'Show the guide again',
+        guideDontShow: 'Do not show automatically',
+        volumeValue: 'Volume value',
+        panelHome: 'Music home',
       },
     }
 
@@ -304,6 +372,232 @@ window.__ModuleLoader__.load({
         outline: 2px solid rgba(255, 255, 255, 0.98);
         outline-offset: 1px;
       }
+      .mw-root.is-docked .mw-button.mw-settings-button { width: 22px; height: 22px; }
+      .mw-button.mw-float-close {
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        width: 20px;
+        height: 20px;
+        z-index: 2;
+      }
+      .mw-volume-value {
+        flex: 0 0 auto;
+        min-width: 22px;
+        text-align: right;
+        color: rgba(255, 255, 255, 0.88);
+        font-size: 9.5px;
+        font-weight: 700;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
+      }
+      .mw-settings {
+        width: 274px;
+        max-height: calc(100vh - 24px);
+        overflow-y: auto;
+        padding: 12px;
+        border-radius: 13px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: linear-gradient(180deg, rgba(24, 27, 37, 0.98), rgba(15, 17, 24, 0.98));
+        box-shadow: 0 16px 42px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        color: rgba(255, 255, 255, 0.92);
+        font: 500 11px/1.4 "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+        text-shadow: none;
+        user-select: text;
+        -webkit-user-select: text;
+        pointer-events: auto;
+        z-index: 1800;
+      }
+      .mw-settings-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+        padding-bottom: 7px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      .mw-settings-title { font-size: 12.5px; font-weight: 800; letter-spacing: 0.02em; }
+      .mw-settings-close {
+        width: 20px;
+        height: 20px;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+        cursor: pointer;
+        line-height: 20px;
+        font-size: 14px;
+      }
+      .mw-settings-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 6px 0;
+      }
+      .mw-settings-copy { min-width: 0; }
+      .mw-settings-label { display: block; font-size: 11px; font-weight: 700; }
+      .mw-settings-hint { display: block; margin-top: 1px; color: rgba(255, 255, 255, 0.5); font-size: 9.5px; line-height: 1.35; }
+      .mw-switch {
+        position: relative;
+        flex: 0 0 32px;
+        width: 32px;
+        height: 18px;
+        margin: 0;
+        padding: 0;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+        cursor: pointer;
+        transition: background-color 120ms ease;
+      }
+      .mw-switch::after {
+        content: "";
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 12px;
+        height: 12px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.82);
+        transition: transform 120ms ease;
+      }
+      .mw-switch.is-on { background: var(--dsw-alias-state-business-primary, #4176e6); }
+      .mw-switch.is-on::after { transform: translateX(14px); background: #fff; }
+      .mw-settings-select {
+        max-width: 126px;
+        margin: 0;
+        padding: 3px 4px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+        font: inherit;
+        font-size: 10px;
+        cursor: pointer;
+      }
+      .mw-settings-select option { background: #191c25; color: #fff; }
+      .mw-settings-divider { height: 1px; margin: 7px 0; background: rgba(255, 255, 255, 0.1); }
+      .mw-settings-action {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        margin: 0;
+        padding: 5px 8px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+        font: inherit;
+        font-size: 10px;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      .mw-settings-action:hover { background: rgba(255, 255, 255, 0.16); }
+      .mw-settings-action.is-primary {
+        border-color: transparent;
+        background: var(--dsw-alias-state-business-primary, #4176e6);
+        color: #fff;
+      }
+      .mw-settings-about {
+        padding: 7px 8px;
+        border-radius: 7px;
+        background: rgba(255, 255, 255, 0.05);
+        color: rgba(255, 255, 255, 0.66);
+        font-size: 9.5px;
+        line-height: 1.45;
+      }
+      .mw-settings-about strong { color: #fff; font-size: 10.5px; }
+      .mw-settings-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-top: 8px;
+      }
+      .mw-guide-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 2100;
+        display: grid;
+        place-items: center;
+        padding: 18px;
+        background: rgba(4, 6, 11, 0.58);
+        -webkit-backdrop-filter: blur(5px);
+        backdrop-filter: blur(5px);
+        pointer-events: auto;
+      }
+      .mw-guide {
+        width: min(430px, 100%);
+        max-height: calc(100vh - 36px);
+        overflow-y: auto;
+        padding: 17px 18px 15px;
+        border-radius: 14px;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        background: linear-gradient(180deg, rgba(25, 28, 39, 0.99), rgba(14, 16, 23, 0.99));
+        box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+        color: rgba(255, 255, 255, 0.9);
+        font: 500 12px/1.55 "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+        text-shadow: none;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+      .mw-guide h2 { margin: 0 0 4px; color: #fff; font-size: 16px; line-height: 1.3; }
+      .mw-guide p { margin: 0 0 9px; color: rgba(255, 255, 255, 0.72); }
+      .mw-guide ul { margin: 0 0 11px; padding-left: 16px; }
+      .mw-guide li { margin: 4px 0; }
+      .mw-guide .mw-guide-panel { color: #cfdcff; }
+      .mw-guide-actions { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-top: 4px; }
+      .mw-guide-primary {
+        padding: 7px 14px;
+        border: 0;
+        border-radius: 7px;
+        background: var(--dsw-alias-state-business-primary, #4176e6);
+        color: #fff;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .mw-guide-link {
+        color: rgba(255, 255, 255, 0.68);
+        font-size: 10.5px;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        cursor: pointer;
+        background: transparent;
+        border: 0;
+        padding: 0;
+        font-family: inherit;
+      }
+      .mw-root.is-float {
+        position: relative !important;
+        left: auto !important;
+        top: auto !important;
+        right: auto !important;
+        bottom: auto !important;
+        width: 100%;
+        max-width: none;
+        padding: 10px 12px 8px;
+        border-radius: 13px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: linear-gradient(180deg, rgba(24, 27, 37, 0.985), rgba(14, 16, 23, 0.985));
+        box-shadow: 0 16px 42px rgba(0, 0, 0, 0.45);
+      }
+      .mw-root.is-float .mw-main { gap: 9px; cursor: default; }
+      .mw-root.is-float .mw-cover { width: 62px; height: 62px; flex-basis: 62px; }
+      .mw-root.is-float .mw-title { font-size: 13px; }
+      .mw-root.is-float .mw-artist { font-size: 11px; }
+      .mw-root.is-float .mw-controls { margin-top: 3px; }
+      .mw-root.is-float .mw-button { width: 24px; height: 24px; }
+      .mw-root.is-float .mw-button.mw-play { width: 29px; height: 29px; }
+      .mw-root.is-float .mw-button.mw-settings-button { display: none; }
+      .mw-root.is-float .mw-volume { margin-top: 5px; }
+      .mw-root.is-float .mw-times { margin: 5px 1px 4px; }
+      .mw-root.is-float .mw-chorus { top: 9px; }
       .mw-button {
         display: inline-flex;
         align-items: center;
@@ -592,6 +886,51 @@ window.__ModuleLoader__.load({
       }
     }
 
+    const DEFAULT_CONFIG = {
+      swapClicks: false,
+      startupPage: 'none',
+      timeMode: 'total',
+    }
+
+    function readConfig() {
+      try {
+        const raw = window.localStorage.getItem(CONFIG_KEY)
+        if (raw === null) return { ...DEFAULT_CONFIG }
+        const value = JSON.parse(raw)
+        return {
+          swapClicks: value?.swapClicks === true,
+          startupPage: value?.startupPage === 'home' || value?.startupPage === 'lyrics' ? value.startupPage : 'none',
+          timeMode: value?.timeMode === 'remaining' ? 'remaining' : 'total',
+        }
+      } catch {
+        return { ...DEFAULT_CONFIG }
+      }
+    }
+
+    function saveConfig(config) {
+      try {
+        window.localStorage.setItem(CONFIG_KEY, JSON.stringify(config))
+      } catch {
+        // Settings remain usable for this session when storage is unavailable.
+      }
+    }
+
+    function readGuideSeen() {
+      try {
+        return window.localStorage.getItem(GUIDE_KEY) === '1'
+      } catch {
+        return false
+      }
+    }
+
+    function markGuideSeen() {
+      try {
+        window.localStorage.setItem(GUIDE_KEY, '1')
+      } catch {
+        // The guide still closes for this session.
+      }
+    }
+
     function formatTime(value) {
       const seconds = Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
       const hours = Math.floor(seconds / 3600)
@@ -750,6 +1089,27 @@ window.__ModuleLoader__.load({
     function NextIcon() {
       return h(Svg, null,
         h('path', { d: 'M18.6 5.6a1 1 0 0 0-2 0v12.8a1 1 0 0 0 2 0V5.6Zm-13 0.35v12.1a1 1 0 0 0 1.55.83l8.3-6.05a1 1 0 0 0 0-1.66l-8.3-6.05a1 1 0 0 0-1.55.83Z', fill: 'currentColor' }),
+      )
+    }
+
+    function SettingsIcon() {
+      return h(Svg, { size: 16 },
+        h('path', {
+          d: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: '1.9',
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+        }),
+        h('circle', {
+          cx: '12',
+          cy: '12',
+          r: '3',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth: '1.9',
+        }),
       )
     }
 
@@ -1039,7 +1399,155 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function MusicWidget({ ctx, docked = false }) {
+    function SettingsPanel({ t, config, onChange, anchor, onClose, floatOpen, onToggleFloat, onShowGuide }) {
+      const [showAbout, setShowAbout] = React.useState(false)
+      const right = Math.max(8, window.innerWidth - anchor.right)
+      const bottom = Math.max(8, window.innerHeight - anchor.top + 8)
+      return ReactDOM.createPortal(h('div', {
+        className: 'mw-settings',
+        style: { position: 'fixed', right: `${right}px`, bottom: `${bottom}px` },
+        role: 'dialog',
+        'aria-modal': 'false',
+        'aria-label': t('settings'),
+      },
+        h('div', { className: 'mw-settings-head' },
+          h('span', { className: 'mw-settings-title' }, t('settings')),
+          h('button', {
+            type: 'button',
+            className: 'mw-settings-close',
+            title: t('close'),
+            'aria-label': t('close'),
+            onClick: onClose,
+          }, '×'),
+        ),
+        h('div', { className: 'mw-settings-row' },
+          h('div', { className: 'mw-settings-copy' },
+            h('span', { className: 'mw-settings-label' }, t('swapClicks')),
+            h('span', { className: 'mw-settings-hint' }, t('swapClicksHint')),
+          ),
+          h('button', {
+            type: 'button',
+            className: `mw-switch${config.swapClicks ? ' is-on' : ''}`,
+            role: 'switch',
+            'aria-checked': config.swapClicks,
+            'aria-label': t('swapClicks'),
+            onClick: () => onChange({ swapClicks: !config.swapClicks }),
+          }),
+        ),
+        h('div', { className: 'mw-settings-row' },
+          h('span', { className: 'mw-settings-label' }, t('startupPage')),
+          h('select', {
+            className: 'mw-settings-select',
+            value: config.startupPage,
+            'aria-label': t('startupPage'),
+            onChange: (event) => onChange({ startupPage: event.target.value }),
+          },
+            h('option', { value: 'none' }, t('startupNone')),
+            h('option', { value: 'home' }, t('startupHome')),
+            h('option', { value: 'lyrics' }, t('startupLyrics')),
+          ),
+        ),
+        h('div', { className: 'mw-settings-row' },
+          h('span', { className: 'mw-settings-label' }, t('timeDefault')),
+          h('select', {
+            className: 'mw-settings-select',
+            value: config.timeMode,
+            'aria-label': t('timeDefault'),
+            onChange: (event) => onChange({ timeMode: event.target.value === 'remaining' ? 'remaining' : 'total' }),
+          },
+            h('option', { value: 'total' }, t('timeTotal')),
+            h('option', { value: 'remaining' }, t('timeRemaining')),
+          ),
+        ),
+        h('div', { className: 'mw-settings-row' },
+          h('span', { className: 'mw-settings-label' }, t('floatingWindow')),
+          h('button', {
+            type: 'button',
+            className: `mw-settings-action${floatOpen ? '' : ' is-primary'}`,
+            onClick: onToggleFloat,
+          }, floatOpen ? t('closeFloating') : t('floatingWindow')),
+        ),
+        h('div', { className: 'mw-settings-divider' }),
+        h('div', { className: 'mw-settings-row' },
+          h('span', { className: 'mw-settings-label' }, t('about')),
+          h('button', {
+            type: 'button',
+            className: 'mw-settings-action',
+            'aria-expanded': showAbout,
+            onClick: () => setShowAbout((value) => !value),
+          }, showAbout ? t('close') : t('about')),
+        ),
+        showAbout
+          ? h('div', { className: 'mw-settings-about' },
+            h('strong', null, `DSH Music Widget ${VERSION}`),
+            h('br'),
+            t('guidePanel'),
+          )
+          : null,
+        h('div', { className: 'mw-settings-links' },
+          h('button', {
+            type: 'button',
+            className: 'mw-settings-action',
+            onClick: onShowGuide,
+          }, t('usageGuide')),
+          h('a', {
+            className: 'mw-settings-action',
+            href: FEEDBACK_URL,
+            target: '_blank',
+            rel: 'noreferrer',
+            title: t('feedbackHint'),
+          }, t('feedback')),
+        ),
+      ), document.body)
+    }
+
+    function Guide({ t, onClose }) {
+      return ReactDOM.createPortal(h('div', {
+        className: 'mw-guide-backdrop',
+        role: 'presentation',
+        onPointerDown: (event) => {
+          if (event.target === event.currentTarget) onClose()
+        },
+      },
+        h('div', {
+          className: 'mw-guide',
+          role: 'dialog',
+          'aria-modal': 'true',
+          'aria-label': t('guideTitle'),
+          onPointerDown: (event) => event.stopPropagation(),
+        },
+          h('h2', null, t('guideTitle')),
+          h('p', null, t('guideLead')),
+          h('p', { className: 'mw-guide-panel' }, t('guidePanel')),
+          h('ul', null,
+            h('li', null, t('guideCover')),
+            h('li', null, t('guideControls')),
+            h('li', null, t('guideBars')),
+            h('li', null, t('guideTime')),
+          ),
+          h('div', { className: 'mw-guide-actions' },
+            h('button', {
+              type: 'button',
+              className: 'mw-guide-primary',
+              onClick: onClose,
+            }, t('guideStart')),
+            h('a', {
+              className: 'mw-settings-action',
+              href: FEEDBACK_URL,
+              target: '_blank',
+              rel: 'noreferrer',
+            }, t('feedback')),
+            h('button', {
+              type: 'button',
+              className: 'mw-guide-link',
+              onClick: onClose,
+            }, t('guideDontShow')),
+          ),
+        ),
+      ), document.body)
+    }
+
+    function MusicWidget({ ctx, docked = false, floatMode = false, onCloseFloat = null }) {
       const t = useTranslation(ctx)
       const music = useMusicState()
       const state = music.state
@@ -1066,6 +1574,10 @@ window.__ModuleLoader__.load({
       const offline = state === null && !music.starting
       const connecting = state === null && music.starting
 
+      const [config, setConfig] = React.useState(() => readConfig())
+      const [guideOpen, setGuideOpen] = React.useState(() => !floatMode && !readGuideSeen())
+      const [settingsAnchor, setSettingsAnchor] = React.useState(null)
+      const [floatOpen, setFloatOpen] = React.useState(false)
       const [position, setPosition] = React.useState(() => readPosition())
       const [dragging, setDragging] = React.useState(false)
       const [coverFailed, setCoverFailed] = React.useState(false)
@@ -1075,7 +1587,7 @@ window.__ModuleLoader__.load({
       const [seekDraft, setSeekDraft] = React.useState(null)
       const [clock, setClock] = React.useState(() => Date.now())
       const [notice, setNotice] = React.useState('')
-      const [showRemaining, setShowRemaining] = React.useState(false)
+      const [showRemaining, setShowRemaining] = React.useState(() => readConfig().timeMode === 'remaining')
       const [seekStep, setSeekStep] = React.useState(10)
 
       const activeVolumeTarget = volumeTarget === 'panel'
@@ -1083,6 +1595,18 @@ window.__ModuleLoader__.load({
         : (volumeTarget === 'system' ? 'system' : music.source)
       const volumeState = activeVolumeTarget === 'panel' ? music.panelState : music.systemState
       const volumeReady = volumeState !== null && typeof volumeState?.volume === 'number' && Number.isFinite(volumeState.volume)
+
+      const updateConfig = (patch) => {
+        setConfig((previous) => {
+          const next = { ...previous, ...patch }
+          saveConfig(next)
+          return next
+        })
+      }
+
+      React.useEffect(() => {
+        setShowRemaining(config.timeMode === 'remaining')
+      }, [config.timeMode])
 
       const rootRef = React.useRef(null)
       const dragRef = React.useRef(null)
@@ -1093,6 +1617,9 @@ window.__ModuleLoader__.load({
       const volumeDraftTimerRef = React.useRef(null)
       const draftClearTimerRef = React.useRef(null)
       const lyricsTimerRef = React.useRef(null)
+      const settingsButtonRef = React.useRef(null)
+      const floatRef = React.useRef(null)
+      const startupAppliedRef = React.useRef(false)
 
       React.useEffect(() => {
         if (!playing || seekDraft !== null) return undefined
@@ -1323,6 +1850,112 @@ window.__ModuleLoader__.load({
         if (!(root instanceof HTMLElement) || root.getClientRects().length === 0) clickPanelEntry()
       }
 
+      const disposeFloat = React.useCallback((closeWindow = true) => {
+        const current = floatRef.current
+        if (current === null) return
+        floatRef.current = null
+        try { current.unmount() } catch { }
+        if (closeWindow) {
+          try { current.win.close() } catch { }
+        }
+        setFloatOpen(false)
+      }, [])
+
+      const openFloatingWindow = async () => {
+        if (floatRef.current !== null) {
+          try { floatRef.current.win.focus() } catch { }
+          return
+        }
+        let win = null
+        try {
+          if (window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function') {
+            win = await window.documentPictureInPicture.requestWindow({ width: 380, height: 210 })
+          } else {
+            win = window.open('', 'dsh-music-widget-float', 'popup=yes,width=380,height=210,resizable=yes')
+          }
+        } catch {
+          win = null
+        }
+        if (win === null) {
+          setNotice(t('floatingUnavailable'))
+          return
+        }
+        try {
+          const doc = win.document
+          doc.title = 'DSH Music Widget'
+          doc.body.innerHTML = ''
+          doc.body.style.cssText = 'margin:0;padding:0;overflow:hidden;background:#0e1017;'
+          const container = doc.createElement('div')
+          container.style.cssText = 'width:100vw;height:100vh;display:flex;align-items:center;justify-content:center;padding:6px;box-sizing:border-box;'
+          doc.body.appendChild(container)
+          const node = h(MusicWidget, {
+            ctx,
+            floatMode: true,
+            onCloseFloat: () => disposeFloat(true),
+          })
+          let unmount
+          if (typeof ReactDOM.createRoot === 'function') {
+            const root = ReactDOM.createRoot(container)
+            root.render(node)
+            unmount = () => root.unmount()
+          } else {
+            ReactDOM.render(node, container)
+            unmount = () => ReactDOM.unmountComponentAtNode(container)
+          }
+          floatRef.current = { win, unmount }
+          win.addEventListener('pagehide', () => disposeFloat(false), { once: true })
+          setFloatOpen(true)
+          setSettingsAnchor(null)
+          setNotice(t('floatingOpen'))
+        } catch {
+          try { win.close() } catch { }
+          setNotice(t('floatingUnavailable'))
+        }
+      }
+
+      const dismissGuide = () => {
+        markGuideSeen()
+        setGuideOpen(false)
+      }
+
+      React.useEffect(() => {
+        if (settingsAnchor === null) return undefined
+        const onPointerDown = (event) => {
+          const target = event.target
+          if (target instanceof Element && (target.closest('.mw-settings') || target.closest('.mw-settings-button'))) return
+          setSettingsAnchor(null)
+        }
+        const onKeyDown = (event) => {
+          if (event.key === 'Escape') setSettingsAnchor(null)
+        }
+        document.addEventListener('pointerdown', onPointerDown)
+        document.addEventListener('keydown', onKeyDown)
+        return () => {
+          document.removeEventListener('pointerdown', onPointerDown)
+          document.removeEventListener('keydown', onKeyDown)
+        }
+      }, [settingsAnchor])
+
+      React.useEffect(() => {
+        if (floatMode || guideOpen || startupAppliedRef.current) return undefined
+        startupAppliedRef.current = true
+        if (config.startupPage === 'none') return undefined
+        const key = `dsh-music-widget.startup.${config.startupPage}`
+        try {
+          if (window.sessionStorage.getItem(key) === '1') return undefined
+          window.sessionStorage.setItem(key, '1')
+        } catch {
+          // Session storage is optional.
+        }
+        const timer = setTimeout(() => {
+          if (config.startupPage === 'lyrics') openLyrics()
+          else openPanelHome()
+        }, 1400)
+        return () => clearTimeout(timer)
+      }, [guideOpen, floatMode, config.startupPage])
+
+      React.useEffect(() => () => disposeFloat(true), [disposeFloat])
+
       const commitSeek = () => {
         const value = seekRef.current
         if (value === null || !canSeek) return
@@ -1371,7 +2004,7 @@ window.__ModuleLoader__.load({
           ? `${COVER_URL}?v=${encodeURIComponent(String(state.coverVersion))}`
           : null
 
-      const rootStyle = docked
+      const rootStyle = (docked || floatMode)
         ? undefined
         : position === null
           ? { left: '292px', bottom: '12px' }
@@ -1384,9 +2017,18 @@ window.__ModuleLoader__.load({
         h('style', null, CSS),
         h('div', {
           ref: rootRef,
-          className: `mw-root${docked ? ' is-docked' : ''}${dragging ? ' is-dragging' : ''}`,
+          className: `mw-root${docked ? ' is-docked' : ''}${floatMode ? ' is-float' : ''}${dragging ? ' is-dragging' : ''}`,
           style: rootStyle,
         },
+          floatMode
+            ? h('button', {
+              type: 'button',
+              className: 'mw-button mw-float-close',
+              title: t('close'),
+              'aria-label': t('close'),
+              onClick: () => { if (onCloseFloat !== null) onCloseFloat() },
+            }, '×')
+            : null,
           notice !== '' ? h('div', { className: 'mw-notice', role: 'status' }, notice) : null,
           h('div', {
             className: 'mw-main',
@@ -1399,12 +2041,13 @@ window.__ModuleLoader__.load({
             h('button', {
               type: 'button',
               className: 'mw-cover',
-              title: `${t('openLyrics')} / ${t('openPanelHome')} · ${title}`,
-              'aria-label': t('openLyrics'),
-              onClick: openLyrics,
+              title: `${config.swapClicks ? t('openPanelHome') : t('openLyrics')} / ${config.swapClicks ? t('openLyrics') : t('openPanelHome')} · ${title}`,
+              'aria-label': config.swapClicks ? t('openPanelHome') : t('openLyrics'),
+              onClick: config.swapClicks ? openPanelHome : openLyrics,
               onContextMenu: (event) => {
                 event.preventDefault()
-                openPanelHome()
+                if (config.swapClicks) openLyrics()
+                else openPanelHome()
               },
             },
               coverUrl !== null && !coverFailed
@@ -1444,6 +2087,18 @@ window.__ModuleLoader__.load({
                   disabled: !canNext,
                   onClick: () => { void postCommand('next') },
                 }, h(NextIcon)),
+                h('button', {
+                  type: 'button',
+                  ref: settingsButtonRef,
+                  className: 'mw-button mw-settings-button',
+                  title: t('settings'),
+                  'aria-label': t('settings'),
+                  'aria-expanded': settingsAnchor !== null,
+                  onClick: (event) => {
+                    const rect = event.currentTarget.getBoundingClientRect()
+                    setSettingsAnchor((current) => current === null ? { top: rect.top, right: rect.right } : null)
+                  },
+                }, h(SettingsIcon)),
                 music.panelAvailable
                   ? h('div', {
                     className: 'mw-mode',
@@ -1480,8 +2135,18 @@ window.__ModuleLoader__.load({
               'aria-pressed': muted,
               'data-volume-target': activeVolumeTarget,
               disabled: !volumeReady,
-              onClick: toggleMute,
-              onContextMenu: cycleVolumeTarget,
+              onClick: (event) => {
+                if (config.swapClicks) cycleVolumeTarget(event)
+                else toggleMute()
+              },
+              onContextMenu: (event) => {
+                if (config.swapClicks) {
+                  event.preventDefault()
+                  toggleMute()
+                } else {
+                  cycleVolumeTarget(event)
+                }
+              },
             }, h(SpeakerIcon, { muted })),
             h('div', { className: 'mw-slider', title: `${t('volume')} ${Math.round(volumePercent)}% · ${activeVolumeTarget === 'panel' ? t('panelVolume') : t('systemVolume')}` },
               h('div', { className: 'mw-track' },
@@ -1503,6 +2168,11 @@ window.__ModuleLoader__.load({
                 },
               }),
             ),
+            h('span', {
+              className: 'mw-volume-value',
+              title: `${t('volumeValue')} ${Math.round(volumePercent)}%`,
+              'aria-label': `${t('volumeValue')} ${Math.round(volumePercent)}%`,
+            }, `${Math.round(volumePercent)}`),
           ),
           h('div', { className: 'mw-times' },
             h('span', { className: 'mw-time' }, formatTime(currentPosition)),
@@ -1598,6 +2268,25 @@ window.__ModuleLoader__.load({
               : null,
           ),
         ),
+        settingsAnchor !== null
+          ? h(SettingsPanel, {
+            t,
+            config,
+            anchor: settingsAnchor,
+            onChange: updateConfig,
+            onClose: () => setSettingsAnchor(null),
+            floatOpen,
+            onToggleFloat: () => {
+              if (floatOpen) disposeFloat(true)
+              else void openFloatingWindow()
+            },
+            onShowGuide: () => {
+              setSettingsAnchor(null)
+              setGuideOpen(true)
+            },
+          })
+          : null,
+        guideOpen ? h(Guide, { t, onClose: dismissGuide }) : null,
       )
     }
 

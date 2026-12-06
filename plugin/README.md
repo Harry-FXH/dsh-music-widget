@@ -8,12 +8,15 @@ A transparent music control strip docked at the bottom of the Harness sidebar. I
 - Previous, play/pause and next; artwork and controls are sized for a customizable sidebar.
 - `SYS` / `DSH` segmented switch on the right: SYS follows the Windows system media session, DSH follows `dsh-music-panel`, and the selected side is highlighted.
 - Click the artwork to open `dsh-music-panel`'s now-playing / lyrics page. Right-click the artwork to open the music panel home page. If its panel page is not open yet, the widget opens the sidebar music page first.
-- The upper white line is volume; its unfilled right side is light gray. Left-click the speaker to mute/unmute. Right-click it to toggle the volume target between system and plugin (available while `dsh-music-panel` has a track).
+- The upper white line is volume; its unfilled right side is light gray. Left-click the speaker to mute/unmute. Right-click it to toggle the volume target between system and plugin (available while `dsh-music-panel` has a track). The current volume value (`0`–`100`) is shown at the far right.
 - The lower white line is playback progress and is seekable; the unplayed portion is light gray. Elapsed and total time sit in the gap between the volume and progress lines.
 - When `dsh-music-panel` reports a chorus timestamp for an online track, a small DSH-blue triangle marks the chorus start below the progress line. Local tracks and tracks without chorus data show no marker.
 - Click the total time to switch it to remaining time (`-MM:SS`); click again to return to total duration.
 - Between the two times is a seek-nudge control: `← 5 10 30 →`. Pick 5, 10 or 30 seconds (the selected value gets a light background), then use the arrows to step backward or forward by that many seconds.
 - Long titles and artist names scroll slowly to the end, hold for 3 seconds, then scroll back. Click the text to replay.
+- The gear button to the right of **Next** opens Settings. It holds About/version, left-right click inversion, the startup page, whether the trailing time starts as total or remaining, the floating window, the usage guide and a feedback link.
+- **Show floating window** opens a separate always-on-top window (Document Picture-in-Picture when available, otherwise a popup). It keeps the same controls but drops the sidebar-only settings/guide chrome.
+- On first install a short guide explains the controls, `dsh-music-panel` support and the feedback link. It can be reopened from Settings.
 
 The widget is inserted into the sidebar footer above the balance/account rows. It reserves its own height, so the workspace list ends above it and keeps its scrollbar instead of being covered. It hides automatically when the sidebar is collapsed to the icon rail.
 
