@@ -170,6 +170,7 @@ $spinTimer.Add_Tick({
   if ($script:pendingCommands.Count -eq 0) {
     $spinner.Visible = $false
     $spinTimer.Stop()
+    Refresh-Float
   }
 })
 
@@ -189,6 +190,7 @@ function Invoke-FloatCommand([string]$action, $value = $null) {
 }
 
 function Refresh-Float {
+  if ($script:pendingCommands.Count -gt 0) { return }
   try {
     $res = Invoke-RestMethod -Uri "$base/music-widget/float/state?token=$token" -TimeoutSec 1
     $script:state = $res.state
