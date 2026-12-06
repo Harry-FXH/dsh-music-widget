@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DSH Music</title>
+<style>
+  :root { color-scheme: dark; --fg:#f6f7fb; --muted:#b9bdc9; --line:#d5d8e2; --fill:#ffffff; --blue:#4d8dff; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#0d1018; }
+  body {
+    font-family:"Segoe UI","Microsoft YaHei UI",sans-serif; color:var(--fg);
+    background:linear-gradient(145deg,#171b27 0%,#0d1018 55%,#111725 100%);
+    user-select:none;
+  }
+  #app { height:100%; display:flex; flex-direction:column; padding:16px 18px 12px; gap:10px; }
+  .top { display:flex; gap:14px; min-height:0; }
+  .cover { position:relative; width:76px; height:76px; flex:0 0 76px; border-radius:10px; overflow:hidden; background:#252b3a; box-shadow:0 6px 18px rgba(0,0,0,.42); }
+  .cover img { width:100%; height:100%; object-fit:cover; display:none; }
+  .cover img.on { display:block; }
+  .cover .ph { position:absolute; inset:0; display:grid; place-items:center; color:#68708a; font-size:30px; }
+  .cover img.on + .ph { display:none; }
+  .info { flex:1; min-width:0; padding-top:2px; }
+  .head { display:flex; align-items:flex-start; gap:8px; }
+  .title { flex:1; min-width:0; font-size:16px; font-weight:650; line-height:1.25; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .close { flex:0 0 22px; width:22px; height:22px; border:0; border-radius:6px; background:rgba(255,255,255,.08); color:#aeb4c4; font-size:16px; line-height:1; cursor:pointer; }
+  .close:hover { background:rgba(255,255,255,.16); color:#fff; }
+  .artist { margin-top:3px; font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .controls { display:flex; align-items:center; gap:14px; margin-top:10px; }
+  .ctl { border:0; background:transparent; color:var(--fg); cursor:pointer; padding:2px; display:grid; place-items:center; }
+  .ctl:hover { color:var(--blue); }
+  .ctl svg { width:20px; height:20px; fill:currentColor; }
+  .ctl.play svg { width:25px; height:25px; }
+  .source { margin-left:auto; font-size:10px; letter-spacing:.06em; color:#8f97aa; border:1px solid rgba(255,255,255,.13); border-radius:4px; padding:2px 5px; }
+  .bottom { margin-top:auto; }
+  .volrow { display:flex; align-items:center; gap:9px; margin-bottom:9px; }
+  .mute { border:0; background:transparent; color:var(--fg); padding:0; cursor:pointer; display:grid; place-items:center; }
+  .mute svg { width:15px; height:15px; fill:currentColor; }
+  input[type=range] { -webkit-appearance:none; appearance:none; height:14px; background:transparent; cursor:pointer; }
+  input[type=range]::-webkit-slider-runnable-track { height:3px; border-radius:2px; background:var(--line); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:10px; height:10px; margin-top:-3.5px; border-radius:50%; background:var(--fill); border:1px solid #1b2030; }
+  #volume { flex:1; min-width:0; }
+  #vol { flex:0 0 24px; text-align:right; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  #seek { width:100%; display:block; }
+  .times { display:flex; justify-content:space-between; margin-top:1px; font-size:10px; color:#aeb4c4; font-variant-numeric:tabular-nums; }
+  .stale { position:absolute; inset:0; display:none; place-items:center; background:rgba(8,10,16,.78); color:#f0c9c9; font-size:12px; }
+  .stale.on { display:grid; }
+  #app.disconnected #app-inner { opacity:.35; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top" id="app-inner">
+    <div class="cover">
+      <img id="cover" alt="">
+      <div class="ph">♪</div>
+    </div>
+    <div class="info">
+      <div class="head">
+        <div class="title" id="title">未在播放</div>
+        <button class="close" id="close" title="关闭">×</button>
+      </div>
+      <div class="artist" id="artist">DSH Music</div>
+      <div class="controls">
+        <button class="ctl" data-action="prev" title="上一首">
+          <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+        </button>
+        <button class="ctl play" data-action="toggle" id="play" title="播放/暂停">
+          <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+        <button class="ctl" data-action="next" title="下一首">
+          <svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+        </button>
+        <span class="source" id="source">DSH</span>
+      </div>
+    </div>
+  </div>
+  <div class="bottom" id="bottom">
+    <div class="volrow">
+      <button class="mute" id="mute" title="静音">
+        <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>
+      </button>
+      <input id="volume" type="range" min="0" max="100" value="0">
+      <span id="vol">0</span>
+    </div>
+    <input id="seek" type="range" min="0" max="1000" value="0">
+    <div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
+  </div>
+  <div class="stale" id="stale">连接已断开，请确认 DSH 正在运行</div>
+</div>
+<script>
+(() => {
+  const token = new URLSearchParams(location.search).get('token') || '';
+  const $ = (id) => document.getElementById(id);
+  const cover = $('cover'), title = $('title'), artist = $('artist'), source = $('source');
+  const play = $('play'), mute = $('mute'), volume = $('volume'), vol = $('vol');
+  const seek = $('seek'), cur = $('cur'), dur = $('dur'), stale = $('stale');
+  let state = null, seekDragging = false, lastAt = 0, disconnected = false;
+
+  const fmt = (n) => {
+    n = Math.max(0, Math.floor(Number(n) || 0));
+    return Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0');
+  };
+  const icon = (playing) => {
+    play.innerHTML = playing
+      ? '<svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>'
+      : '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+  };
+  const send = async (action, value) => {
+    try {
+      await fetch('/music-widget/float/command?token=' + encodeURIComponent(token), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(value === undefined ? { action } : { action, value }),
+      });
+    } catch { }
+  };
+
+  document.querySelectorAll('[data-action]').forEach((button) => {
+    button.addEventListener('click', () => send(button.dataset.action));
+  });
+  $('close').addEventListener('click', () => window.close());
+  mute.addEventListener('click', () => send('mute'));
+  volume.addEventListener('input', () => { vol.textContent = volume.value; });
+  volume.addEventListener('change', () => send('volume', Number(volume.value) / 100));
+  seek.addEventListener('input', () => {
+    seekDragging = true;
+    if (state) cur.textContent = fmt(Number(seek.value) / 1000 * state.duration);
+  });
+  seek.addEventListener('change', () => {
+    seekDragging = false;
+    send('seek', Number(seek.value) / 1000 * (state ? state.duration : 0));
+  });
+
+  const render = () => {
+    if (!state) return;
+    title.textContent = state.title || '未在播放';
+    artist.textContent = state.artist || 'DSH Music';
+    source.textContent = state.source === 'panel' ? 'DSH' : 'SYS';
+    if (state.coverUrl) {
+      if (cover.dataset.src !== state.coverUrl) {
+        cover.dataset.src = state.coverUrl;
+        cover.src = state.coverUrl;
+      }
+    } else {
+      cover.removeAttribute('src');
+      cover.dataset.src = '';
+    }
+    cover.classList.toggle('on', !!state.coverUrl);
+    icon(!!state.playing);
+    volume.value = Math.round((Number(state.volume) || 0) * 100);
+    vol.textContent = volume.value;
+    if (!seekDragging) {
+      const duration = Number(state.duration) || 0;
+      const position = Number(state.position) || 0;
+      seek.value = duration > 0 ? Math.round(position / duration * 1000) : 0;
+      cur.textContent = fmt(position);
+      dur.textContent = fmt(duration);
+    }
+    mute.style.opacity = state.muted ? '0.55' : '1';
+  };
+
+  const poll = async () => {
+    try {
+      const res = await fetch('/music-widget/float/state?token=' + encodeURIComponent(token), { cache: 'no-store' });
+      if (!res.ok) throw new Error('state');
+      const data = await res.json();
+      state = data.state;
+      lastAt = Date.now();
+      disconnected = !!data.stale;
+      stale.classList.toggle('on', disconnected && !!state);
+      render();
+    } catch {
+      if (Date.now() - lastAt > 2600) {
+        disconnected = true;
+        stale.classList.add('on');
+      }
+    }
+  };
+  poll();
+  setInterval(poll, 450);
+})();
+</script>
+</body>
+</html>

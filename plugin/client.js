@@ -1554,6 +1554,8 @@ window.__ModuleLoader__.load({
     function MusicWidget({ ctx, docked = false, floatMode = false, onCloseFloat = null }) {
       const t = useTranslation(ctx)
       const music = useMusicState()
+      const musicRef = React.useRef(music)
+      musicRef.current = music
       const state = music.state
       const serverReady = state !== null
       const hasSession = state?.hasSession === true
@@ -1709,6 +1711,60 @@ window.__ModuleLoader__.load({
           return false
         }
       }
+
+      const relayRef = React.useRef(null)
+      relayRef.current = { postCommand, activeVolumeTarget, source: music.source }
+
+      React.useEffect(() => {
+        if (floatMode) return undefined
+        let alive = true
+        const push = () => {
+          const m = musicRef.current
+          const state = m?.state
+          if (!m || !state) return
+          void fetch('/music-widget/float/sync', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', accept: 'application/json' },
+            cache: 'no-store',
+            body: JSON.stringify({
+              hasSession: state.hasSession,
+              title: state.title,
+              artist: state.artist,
+              album: state.album,
+              playing: state.playing,
+              position: state.position,
+              duration: state.duration,
+              volume: state.volume,
+              muted: state.muted,
+              coverUrl: state.coverUrl || '',
+              source: m.source,
+            }),
+          }).catch(() => { })
+        }
+        const poll = async () => {
+          try {
+            const response = await fetch('/music-widget/float/commands', { cache: 'no-store' })
+            if (!response.ok) return
+            const payload = await response.json()
+            for (const item of payload?.commands || []) {
+              const relay = relayRef.current
+              if (!alive || !relay) continue
+              const target = item.action === 'volume' || item.action === 'mute'
+                ? relay.activeVolumeTarget
+                : relay.source
+              void relay.postCommand(item.action, item.value, true, target)
+            }
+          } catch { }
+        }
+        const syncTimer = setInterval(push, 700)
+        const commandTimer = setInterval(poll, 420)
+        push()
+        return () => {
+          alive = false
+          clearInterval(syncTimer)
+          clearInterval(commandTimer)
+        }
+      }, [floatMode])
 
       const beginDrag = (event) => {
         if (docked || event.button !== 0) return
@@ -1870,6 +1926,17 @@ window.__ModuleLoader__.load({
           try { floatRef.current.win.focus() } catch { }
           return
         }
+        // Preferred path: the host opens a real detached Edge app window and
+        // relays state/commands (Electron blocks window.open for app URLs).
+        try {
+          const response = await fetch('/music-widget/float/open', { method: 'POST' })
+          if (response.ok) {
+            setFloatOpen(true)
+            setSettingsAnchor(null)
+            setNotice(t('floatingOpen'))
+            return
+          }
+        } catch { }
         let win = null
         let lastError = null
         if (window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function') {

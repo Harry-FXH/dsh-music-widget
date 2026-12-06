@@ -11,6 +11,7 @@ import { createReadStream, existsSync, mkdirSync, renameSync, statSync, writeFil
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { registerFloat } from './float.js'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const HELPER = join(HERE, 'helper.ps1')
@@ -78,6 +79,7 @@ function powershellPath() {
 export function apply(ctx) {
   const dir = dataDir()
   mkdirSync(dir, { recursive: true })
+  registerFloat(ctx)
   const commandFile = join(dir, 'command.json')
   const commandTemp = join(dir, 'command.json.tmp')
   const coverFile = join(dir, 'cover.bin')
