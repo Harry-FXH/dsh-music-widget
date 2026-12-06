@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-music-widget",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "private": true,
   "description": "Transparent sidebar music player for Windows with dsh-music-panel and system-media support",
   "type": "module",

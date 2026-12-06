@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
     const PANEL_PLAYER_KEY = '__dshMusicPlayer'
     const PANEL_POLL_MS = 320
     const EDGE = 8
-    const VERSION = '1.7.1'
+    const VERSION = '1.7.2'
     const FEEDBACK_URL = 'https://github.com/Harry-FXH/dsh-music-widget/issues/new'
 
     const dictionaries = {
@@ -1871,22 +1871,33 @@ window.__ModuleLoader__.load({
           return
         }
         let win = null
-        try {
-          if (window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function') {
+        let lastError = null
+        if (window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function') {
+          try {
             win = await window.documentPictureInPicture.requestWindow({ width: 380, height: 210 })
-          } else {
-            win = window.open('', 'dsh-music-widget-float', 'popup=yes,width=380,height=210,resizable=yes')
+          } catch (error) {
+            lastError = error
           }
-        } catch {
-          win = null
         }
         if (win === null) {
-          setNotice(t('floatingUnavailable'))
+          try {
+            win = window.open('', 'dsh-music-widget-float', 'popup=yes,width=380,height=210,resizable=yes')
+          } catch (error) {
+            lastError = error
+          }
+        }
+        if (win === null) {
+          const detail = lastError && lastError.message ? `：${lastError.message}` : ''
+          setNotice(t('floatingUnavailable') + detail)
           return
         }
         try {
           const doc = win.document
           doc.title = 'DSH Music Widget'
+          doc.documentElement.style.background = '#0e1017'
+          for (const node of Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))) {
+            doc.head.appendChild(node.cloneNode(true))
+          }
           doc.body.innerHTML = ''
           doc.body.style.cssText = 'margin:0;padding:0;overflow:hidden;background:#0e1017;'
           const container = doc.createElement('div')
