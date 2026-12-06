@@ -11,7 +11,7 @@
 - 上一首、播放/暂停、下一首，封面点击打开歌词页，右键封面回到面板主页。
 - 音量条与可拖动进度条；左键扬声器静音，右键在系统音量 / 插件音量之间切换，右侧实时显示音量值。
 - 下一首右侧的设置按钮：关于/版本、左右键反转、启动默认页、时间默认状态、悬浮窗、使用说明和反馈入口。
-- 可开启独立的 Edge 应用悬浮窗，窗口可移出 DSH、跨显示器使用；首次安装显示使用说明，并可从设置重新打开。
+- 可开启独立的原生置顶悬浮窗，窗口可移出 DSH、跨显示器使用；首次安装显示使用说明，并可从设置重新打开。
 - 高潮标记：面板能返回高潮时间时，进度条下方显示蓝色三角标，点击直接跳到高潮。
 - 时间区支持点击总时长切换为剩余时间，以及 5 / 10 / 30 秒步进调整。
 - 长标题慢滚到末尾，停留 3 秒后反向滚回；点击文字可重播。
@@ -20,7 +20,7 @@
 
 ## 安装
 
-1. 下载 [dsh-music-widget-1.8.0.zip](https://github.com/Harry-FXH/dsh-music-widget/raw/main/dist/dsh-music-widget-1.8.0.zip)（也可以在 [Releases](https://github.com/Harry-FXH/dsh-music-widget/releases) 查看版本说明）。
+1. 下载 [dsh-music-widget-1.8.1.zip](https://github.com/Harry-FXH/dsh-music-widget/raw/main/dist/dsh-music-widget-1.8.1.zip)（也可以在 [Releases](https://github.com/Harry-FXH/dsh-music-widget/releases) 查看版本说明）。
 2. 解压后双击 `install.cmd`，或右键 `install.ps1` 选择“使用 PowerShell 运行”。
 3. 完全退出并重新启动 DeepSeek Harness。
 4. 在侧边栏底部看到控件即安装完成。

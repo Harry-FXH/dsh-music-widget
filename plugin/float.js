@@ -9,18 +9,19 @@
  *   widget -> GET  /commands  (drain actions)
  *   float  -> GET  /state     (latest state)
  *
- * The page is opened in an Edge app window by /open. It has a per-process
- * bearer token so no other local page can drive the player.
+ * The page is opened in a native always-on-top WinForms window by /open.
+ * It has a per-process bearer token so no other local page can drive it.
  */
-import { spawn } from 'node:child_process'
+import { spawn, execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, statSync, createReadStream } from 'node:fs'
+import { readFileSync, statSync, createReadStream } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PAGE = join(HERE, 'float.html')
+const WINDOW_SCRIPT = join(HERE, 'float-window.ps1')
 const TOKEN = randomBytes(18).toString('hex')
 const ACTIONS = new Set(['prev', 'next', 'toggle', 'seek', 'volume', 'mute'])
 const MAX_BODY = 65536
@@ -72,23 +73,26 @@ function tokenOk(url) {
   return url.searchParams.get('token') === TOKEN
 }
 
-function edgePath() {
-  const roots = [
-    process.env['ProgramFiles(x86)'],
-    process.env.ProgramFiles,
-    process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Microsoft', 'Edge', 'Application'),
-  ].filter(Boolean)
-  for (const root of roots) {
-    const candidate = join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe')
-    if (existsSync(candidate)) return candidate
-  }
-  return null
+function powershellPath() {
+  const root = process.env.SystemRoot || process.env.windir || 'C:\\Windows'
+  return join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+}
+
+function killFloat() {
+  try {
+    execFileSync(powershellPath(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', [
+      "$p = Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | " +
+      "Where-Object { $_.CommandLine -like '*float-window.ps1*' };",
+      "$p | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
+    ].join(' ')], { stdio: 'ignore', windowsHide: true, timeout: 5000 })
+  } catch { }
 }
 
 export function registerFloat(ctx) {
   let latest = null
   let latestAt = 0
   let seq = 0
+  let floatProc = null
   const queue = []
 
   ctx.effect(() => ctx.webServer.register({
@@ -198,6 +202,23 @@ export function registerFloat(ctx) {
     },
   }), 'music-widget: float cover')
 
+  const closeFloat = () => {
+    floatProc = null
+    killFloat()
+  }
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/music-widget/float/close',
+    handler: async (req, res) => {
+      if (req.method !== 'POST') { res.writeHead(405); res.end(); return }
+      const url = new URL(req.url || '/', 'http://localhost')
+      if (!tokenOk(url) && !authorize(ctx, req, res)) return
+      closeFloat()
+      sendJson(res, 200, { ok: true })
+    },
+  }), 'music-widget: float close')
+
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: '/music-widget/float/open',
@@ -206,25 +227,14 @@ export function registerFloat(ctx) {
       if (!authorize(ctx, req, res)) return
       const host = req.headers.host || `127.0.0.1:${process.env.DSH_WEB_PORT || ''}`
       const url = `http://${host}/music-widget/float?token=${TOKEN}`
-      const edge = edgePath()
       try {
-        if (edge) {
-          const profile = join(dataDir(), 'float-edge')
-          const child = spawn(edge, [
-            `--app=${url}`,
-            '--window-size=400,260',
-            `--user-data-dir=${profile}`,
-            '--no-first-run',
-            '--no-default-browser-check',
-            '--disable-sync',
-            '--disable-background-networking',
-            '--disable-features=Translate,msEdgeSyncPromo,msEdgeSigninPromo',
-          ], { detached: true, stdio: 'ignore' })
-          child.unref()
-        } else {
-          const child = spawn('cmd.exe', ['/c', 'start', '', url], { detached: true, stdio: 'ignore', windowsHide: true })
-          child.unref()
-        }
+        closeFloat()
+        const child = spawn('cmd.exe', [
+          '/c', 'start', '', powershellPath(),
+          '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+          '-File', WINDOW_SCRIPT, '-Url', url,
+        ], { detached: true, stdio: 'ignore', windowsHide: true })
+        child.unref()
         sendJson(res, 200, { ok: true, url })
       } catch (error) {
         sendJson(res, 500, { ok: false, error: String(error && error.message || error) })

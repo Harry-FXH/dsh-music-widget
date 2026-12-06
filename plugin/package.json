@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-music-widget",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "private": true,
   "description": "Transparent sidebar music player for Windows with dsh-music-panel and system-media support",
   "type": "module",
@@ -15,6 +15,7 @@
     "client.js",
     "float.js",
     "float.html",
+    "float-window.ps1",
     "helper.ps1",
     "cordis.patch.yml",
     "locale/*.json",
