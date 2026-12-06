@@ -82,7 +82,7 @@ function killFloat() {
   try {
     execFileSync(powershellPath(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', [
       "$p = Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | " +
-      "Where-Object { $_.CommandLine -like '*float-window.ps1*' };",
+      "Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*float-window.ps1*' };",
       "$p | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
     ].join(' ')], { stdio: 'ignore', windowsHide: true, timeout: 5000 })
   } catch { }
