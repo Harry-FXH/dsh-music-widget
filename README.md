@@ -4,7 +4,13 @@ DeepSeek Harness 侧边栏的 Windows 音乐控件。停靠在左侧工作区底
 
 全透明、无卡片、无毛玻璃底纹；不遮挡工作区列表，侧边栏折叠时自动隐藏。
 
+**侧边栏主界面**
+
 ![侧边栏预览](preview.png)
+
+**独立悬浮窗**
+
+![悬浮窗预览](preview-float.png)
 
 当前版本：`1.8.21`
 
@@ -136,7 +142,8 @@ dsh-music-widget/
 ├─ install.ps1            安装
 ├─ install.cmd            双击安装入口
 ├─ uninstall.ps1          卸载
-├─ preview.png            界面预览
+├─ preview.png            侧边栏预览
+├─ preview-float.png      悬浮窗预览
 ├─ USAGE.md               中文使用说明
 └─ README.md
 ```

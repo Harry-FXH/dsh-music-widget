@@ -42,6 +42,7 @@ Copy-Item -LiteralPath (Join-Path $packageRoot "install.ps1") -Destination $zipR
 Copy-Item -LiteralPath (Join-Path $packageRoot "install.cmd") -Destination $zipRoot -Force
 Copy-Item -LiteralPath (Join-Path $packageRoot "uninstall.ps1") -Destination $zipRoot -Force
 Copy-Item -LiteralPath (Join-Path $packageRoot "preview.png") -Destination $zipRoot -Force
+Copy-Item -LiteralPath (Join-Path $packageRoot "preview-float.png") -Destination $zipRoot -Force
 
 $zip = Join-Path $dist ("dsh-music-widget-{0}.zip" -f $version)
 if (Test-Path -LiteralPath $zip) {
