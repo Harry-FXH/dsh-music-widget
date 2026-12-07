@@ -17,15 +17,17 @@ using System;
 using System.Runtime.InteropServices;
 public static class DshFloatNative {
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] public static extern bool ReleaseCapture();
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 }
 '@
 
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'DSH Music'
-$form.ClientSize = New-Object System.Drawing.Size(400, 258)
+$form.ClientSize = New-Object System.Drawing.Size(400, 264)
 $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
-$form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::FixedSingle
+$form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
 $form.MaximizeBox = $false
 $form.MinimizeBox = $true
 $form.BackColor = [System.Drawing.Color]::FromArgb(11, 13, 20)
@@ -35,26 +37,38 @@ $screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $form.Location = New-Object System.Drawing.Point(($screen.Right - 430), ($screen.Top + 24))
 
 $cover = New-Object System.Windows.Forms.PictureBox
-$cover.Location = New-Object System.Drawing.Point(14, 14)
-$cover.Size = New-Object System.Drawing.Size(84, 84)
+$cover.Location = New-Object System.Drawing.Point(14, 16)
+$cover.Size = New-Object System.Drawing.Size(88, 88)
 $cover.SizeMode = [System.Windows.Forms.PictureBoxSizeMode]::Zoom
 $cover.BackColor = [System.Drawing.Color]::FromArgb(24, 28, 40)
 $form.Controls.Add($cover)
 
+$titleClip = New-Object System.Windows.Forms.Panel
+$titleClip.Location = New-Object System.Drawing.Point(112, 18)
+$titleClip.Size = New-Object System.Drawing.Size(250, 24)
+$titleClip.BackColor = $form.BackColor
+$form.Controls.Add($titleClip)
+
 $title = New-Object System.Windows.Forms.Label
-$title.Location = New-Object System.Drawing.Point(112, 18)
-$title.Size = New-Object System.Drawing.Size(272, 24)
+$title.Location = New-Object System.Drawing.Point(0, 0)
+$title.AutoSize = $true
+$title.AutoEllipsis = $false
 $title.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 11, [System.Drawing.FontStyle]::Bold)
-$title.AutoEllipsis = $true
-$form.Controls.Add($title)
+$titleClip.Controls.Add($title)
+
+$artistClip = New-Object System.Windows.Forms.Panel
+$artistClip.Location = New-Object System.Drawing.Point(112, 46)
+$artistClip.Size = New-Object System.Drawing.Size(250, 22)
+$artistClip.BackColor = $form.BackColor
+$form.Controls.Add($artistClip)
 
 $artist = New-Object System.Windows.Forms.Label
-$artist.Location = New-Object System.Drawing.Point(112, 46)
-$artist.Size = New-Object System.Drawing.Size(272, 22)
+$artist.Location = New-Object System.Drawing.Point(0, 0)
+$artist.AutoSize = $true
+$artist.AutoEllipsis = $false
 $artist.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 8.5)
 $artist.ForeColor = [System.Drawing.Color]::FromArgb(190, 196, 212)
-$artist.AutoEllipsis = $true
-$form.Controls.Add($artist)
+$artistClip.Controls.Add($artist)
 
 function New-FloatButton($text, $x, $w) {
   $b = New-Object System.Windows.Forms.Button
@@ -76,7 +90,7 @@ $play = New-FloatButton '▶' 148 34
 $next = New-FloatButton '⏭' 188 30
 
 $badge = New-Object System.Windows.Forms.Label
-$badge.Location = New-Object System.Drawing.Point(330, 88)
+$badge.Location = New-Object System.Drawing.Point(330, 86)
 $badge.Size = New-Object System.Drawing.Size(56, 22)
 $badge.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
 $badge.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 7.5, [System.Drawing.FontStyle]::Bold)
@@ -96,11 +110,17 @@ $spinner.Visible = $false
 $form.Controls.Add($spinner)
 $spinner.BringToFront()
 
-$speaker = New-Object System.Windows.Forms.Label
-$speaker.Location = New-Object System.Drawing.Point(14, 137)
-$speaker.Size = New-Object System.Drawing.Size(26, 20)
+$speaker = New-Object System.Windows.Forms.Button
+$speaker.Location = New-Object System.Drawing.Point(10, 126)
+$speaker.Size = New-Object System.Drawing.Size(32, 28)
 $speaker.Text = '🔊'
-$speaker.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 9)
+$speaker.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$speaker.FlatAppearance.BorderSize = 0
+$speaker.BackColor = $form.BackColor
+$speaker.ForeColor = [System.Drawing.Color]::White
+$speaker.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 10)
+$speaker.TabStop = $false
+$speaker.Cursor = [System.Windows.Forms.Cursors]::Hand
 $form.Controls.Add($speaker)
 
 $vol = New-Object System.Windows.Forms.TrackBar
@@ -113,33 +133,124 @@ $vol.AutoSize = $false
 $form.Controls.Add($vol)
 
 $volValue = New-Object System.Windows.Forms.Label
-$volValue.Location = New-Object System.Drawing.Point(346, 137)
-$volValue.Size = New-Object System.Drawing.Size(40, 20)
+$volValue.Location = New-Object System.Drawing.Point(346, 128)
+$volValue.Size = New-Object System.Drawing.Size(40, 24)
 $volValue.TextAlign = [System.Drawing.ContentAlignment]::MiddleRight
 $volValue.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 8.5, [System.Drawing.FontStyle]::Bold)
 $form.Controls.Add($volValue)
 
 $cur = New-Object System.Windows.Forms.Label
-$cur.Location = New-Object System.Drawing.Point(14, 177)
+$cur.Location = New-Object System.Drawing.Point(14, 164)
 $cur.Size = New-Object System.Drawing.Size(48, 18)
 $cur.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 8)
 $form.Controls.Add($cur)
 
 $dur = New-Object System.Windows.Forms.Label
-$dur.Location = New-Object System.Drawing.Point(338, 177)
+$dur.Location = New-Object System.Drawing.Point(338, 164)
 $dur.Size = New-Object System.Drawing.Size(48, 18)
 $dur.TextAlign = [System.Drawing.ContentAlignment]::MiddleRight
 $dur.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 8)
 $form.Controls.Add($dur)
 
+$script:adjustStep = 10
+$script:adjustButtons = @()
+
+function Update-AdjustButtons {
+  foreach ($pair in $script:adjustButtons) {
+    $selected = ([int]$pair.Value -eq [int]$script:adjustStep)
+    $pair.Button.BackColor = if ($selected) { [System.Drawing.Color]::FromArgb(64, 112, 214) } else { [System.Drawing.Color]::FromArgb(24, 28, 40) }
+    $pair.Button.ForeColor = if ($selected) { [System.Drawing.Color]::White } else { [System.Drawing.Color]::FromArgb(188, 194, 210) }
+  }
+}
+
+function New-AdjustButton([string]$text, [int]$x, [int]$w) {
+  $b = New-Object System.Windows.Forms.Button
+  $b.Text = $text
+  $b.Location = New-Object System.Drawing.Point($x, 160)
+  $b.Size = New-Object System.Drawing.Size($w, 22)
+  $b.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+  $b.FlatAppearance.BorderSize = 0
+  $b.BackColor = [System.Drawing.Color]::FromArgb(24, 28, 40)
+  $b.ForeColor = [System.Drawing.Color]::FromArgb(188, 194, 210)
+  $b.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 8)
+  $b.TabStop = $false
+  $b.Cursor = [System.Windows.Forms.Cursors]::Hand
+  $form.Controls.Add($b)
+  return $b
+}
+
+$adjustBack = New-AdjustButton '←' 128 22
+$adjust5 = New-AdjustButton '5' 156 24
+$adjust10 = New-AdjustButton '10' 186 26
+$adjust30 = New-AdjustButton '30' 218 26
+$adjustFwd = New-AdjustButton '→' 250 22
+$script:adjustButtons = @(
+  [pscustomobject]@{ Button = $adjust5; Value = 5 },
+  [pscustomobject]@{ Button = $adjust10; Value = 10 },
+  [pscustomobject]@{ Button = $adjust30; Value = 30 }
+)
+Update-AdjustButtons
+
 $seek = New-Object System.Windows.Forms.TrackBar
-$seek.Location = New-Object System.Drawing.Point(14, 196)
+$seek.Location = New-Object System.Drawing.Point(14, 204)
 $seek.Size = New-Object System.Drawing.Size(372, 30)
 $seek.Minimum = 0
 $seek.Maximum = 1000
 $seek.TickStyle = [System.Windows.Forms.TickStyle]::None
 $seek.AutoSize = $false
 $form.Controls.Add($seek)
+
+$chorus = New-Object System.Windows.Forms.Button
+$chorus.Text = '▲'
+$chorus.Size = New-Object System.Drawing.Size(24, 18)
+$chorus.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$chorus.FlatAppearance.BorderSize = 0
+$chorus.BackColor = $form.BackColor
+$chorus.ForeColor = [System.Drawing.Color]::FromArgb(86, 160, 255)
+$chorus.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 10)
+$chorus.TabStop = $false
+$chorus.Cursor = [System.Windows.Forms.Cursors]::Hand
+$chorus.Visible = $false
+$form.Controls.Add($chorus)
+
+$lyricsPanel = New-Object System.Windows.Forms.Panel
+$lyricsPanel.Location = New-Object System.Drawing.Point(0, 264)
+$lyricsPanel.Size = New-Object System.Drawing.Size(400, 86)
+$lyricsPanel.BackColor = $form.BackColor
+$lyricsPanel.Visible = $false
+$form.Controls.Add($lyricsPanel)
+
+$lyricSep = New-Object System.Windows.Forms.Panel
+$lyricSep.Location = New-Object System.Drawing.Point(16, 0)
+$lyricSep.Size = New-Object System.Drawing.Size(368, 1)
+$lyricSep.BackColor = [System.Drawing.Color]::FromArgb(48, 54, 68)
+$lyricsPanel.Controls.Add($lyricSep)
+
+$lyricClip = New-Object System.Windows.Forms.Panel
+$lyricClip.Location = New-Object System.Drawing.Point(16, 9)
+$lyricClip.Size = New-Object System.Drawing.Size(368, 30)
+$lyricClip.BackColor = $form.BackColor
+$lyricsPanel.Controls.Add($lyricClip)
+
+$lyricText = New-Object System.Windows.Forms.Label
+$lyricText.Location = New-Object System.Drawing.Point(0, 0)
+$lyricText.AutoSize = $true
+$lyricText.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 11)
+$lyricText.ForeColor = [System.Drawing.Color]::White
+$lyricClip.Controls.Add($lyricText)
+
+$transClip = New-Object System.Windows.Forms.Panel
+$transClip.Location = New-Object System.Drawing.Point(16, 43)
+$transClip.Size = New-Object System.Drawing.Size(368, 24)
+$transClip.BackColor = $form.BackColor
+$lyricsPanel.Controls.Add($transClip)
+
+$transText = New-Object System.Windows.Forms.Label
+$transText.Location = New-Object System.Drawing.Point(0, 0)
+$transText.AutoSize = $true
+$transText.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
+$transText.ForeColor = [System.Drawing.Color]::FromArgb(170, 176, 194)
+$transClip.Controls.Add($transText)
 
 $state = $null
 $lastCover = ''
@@ -149,11 +260,49 @@ $script:seekDragging = $false
 function Format-Time([double]$sec) {
   if ($sec -lt 0 -or [double]::IsNaN($sec)) { return '0:00' }
   $s = [int][Math]::Floor($sec)
-  return ('{0}:{1:00}' -f [int]($s / 60), ($s % 60))
+  return ('{0}:{1:00}' -f [int][Math]::Floor($s / 60), ($s % 60))
+}
+
+$script:marquees = @()
+$script:lyricsOpen = $false
+
+function Add-Marquee($label, $clip, [string]$mode) {
+  $item = [pscustomobject]@{
+    Label = $label
+    Clip = $clip
+    Mode = $mode
+    Offset = 0
+    Phase = 'pause'
+    Ticks = 0
+    Text = ''
+  }
+  $script:marquees += $item
+  return $item
+}
+
+function Set-MarqueeText($item, [string]$text) {
+  if ($null -eq $item) { return }
+  if ($item.Label.Text -eq $text) { return }
+  $item.Label.Text = $text
+  $item.Offset = 0
+  $item.Phase = 'pause'
+  $item.Ticks = 0
+  $item.Label.Left = 0
+}
+
+function Set-LyricsVisible([bool]$visible) {
+  if ($script:lyricsOpen -eq $visible) { return }
+  $script:lyricsOpen = $visible
+  $lyricsPanel.Visible = $visible
+  $height = if ($visible) { 350 } else { 264 }
+  $form.ClientSize = New-Object System.Drawing.Size(400, $height)
 }
 
 $script:pendingCommands = New-Object System.Collections.ArrayList
 $script:spinFrame = 0
+$script:waitForState = $false
+$script:waitAfter = [DateTime]::MinValue
+$script:waitDeadline = [DateTime]::MinValue
 
 $spinTimer = New-Object System.Windows.Forms.Timer
 $spinTimer.Interval = 90
@@ -165,12 +314,17 @@ $spinTimer.Add_Tick({
       try { [void]$entry.Task.GetAwaiter().GetResult() } catch { }
       $entry.Client.Dispose()
       [void]$script:pendingCommands.Remove($entry)
+      $script:waitForState = $true
+      $script:waitAfter = [DateTime]::UtcNow.AddMilliseconds(550)
+      $script:waitDeadline = [DateTime]::UtcNow.AddSeconds(3)
     }
   }
-  if ($script:pendingCommands.Count -eq 0) {
+  if ($script:waitForState -and [DateTime]::UtcNow -gt $script:waitDeadline) {
+    $script:waitForState = $false
+  }
+  if ($script:pendingCommands.Count -eq 0 -and -not $script:waitForState) {
     $spinner.Visible = $false
     $spinTimer.Stop()
-    Refresh-Float
   }
 })
 
@@ -193,24 +347,56 @@ function Refresh-Float {
   if ($script:pendingCommands.Count -gt 0) { return }
   try {
     $res = Invoke-RestMethod -Uri "$base/music-widget/float/state?token=$token" -TimeoutSec 1
+    if ($script:waitForState) {
+      if ([DateTime]::UtcNow -lt $script:waitAfter) { return }
+      $script:waitForState = $false
+      if ($script:pendingCommands.Count -eq 0) {
+        $spinner.Visible = $false
+        $spinTimer.Stop()
+      }
+    }
     $script:state = $res.state
     if (-not $state -or -not $state.hasSession) {
-      $title.Text = 'DSH Music'
-      $artist.Text = '未在播放'
+      Set-MarqueeText $script:titleMarquee 'DSH Music'
+      Set-MarqueeText $script:artistMarquee '未在播放'
+      Set-LyricsVisible $false
       $badge.Text = ''
+      $speaker.Text = '🔊'
+      $speaker.ForeColor = [System.Drawing.Color]::White
       $play.Text = '▶'
       $cover.Image = $null
+      $chorus.Visible = $false
       return
     }
-    $title.Text = [string]$state.title
-    $artist.Text = [string]$state.artist
+    Set-MarqueeText $script:titleMarquee ([string]$state.title)
+    Set-MarqueeText $script:artistMarquee ([string]$state.artist)
     $play.Text = if ($state.playing) { '⏸' } else { '▶' }
     $badge.Text = if ($state.source -eq 'panel') { 'DSH' } else { 'SYS' }
+    $speaker.Text = if ($state.muted) { '🔇' } else { '🔊' }
+    $speaker.ForeColor = if ($state.muted) { [System.Drawing.Color]::FromArgb(150, 155, 168) } else { [System.Drawing.Color]::White }
     if (-not $script:seekDragging -and -not $seek.Focused) {
       $seek.Value = [Math]::Max(0, [Math]::Min(1000, [int](($state.position / [Math]::Max(1, $state.duration)) * 1000)))
     }
     $cur.Text = Format-Time $state.position
     $dur.Text = Format-Time $state.duration
+    $chorus.Visible = $false
+    $chorusAt = $null
+    if ($state.PSObject.Properties['chorusStart']) { $chorusAt = $state.chorusStart }
+    if ($null -ne $chorusAt -and [double]$state.duration -gt 0) {
+      $chorusFraction = [double]$chorusAt / [double]$state.duration
+      if ($chorusFraction -gt 0.015 -and $chorusFraction -lt 0.985) {
+        $chorus.Left = [int]($seek.Left + $chorusFraction * ($seek.Width - $chorus.Width))
+        $chorus.Top = $seek.Top + $seek.Height
+        $chorus.Visible = $true
+      }
+    }
+    $lyricLine = ''
+    $lyricTranslation = ''
+    if ($state.PSObject.Properties['lyricText']) { $lyricLine = [string]$state.lyricText }
+    if ($state.PSObject.Properties['lyricTranslation']) { $lyricTranslation = [string]$state.lyricTranslation }
+    Set-MarqueeText $script:lyricMarquee $lyricLine
+    Set-MarqueeText $script:transMarquee $lyricTranslation
+    Set-LyricsVisible ($lyricLine -ne '')
     if (-not $script:volDragging) {
       $vol.Value = [Math]::Max(0, [Math]::Min(100, [int]([double]$state.volume * 100)))
       $volValue.Text = [string]$vol.Value
@@ -229,6 +415,54 @@ function Refresh-Float {
   } catch { }
 }
 
+$script:titleMarquee = Add-Marquee $title $titleClip 'bounce'
+$script:artistMarquee = Add-Marquee $artist $artistClip 'bounce'
+$script:lyricMarquee = Add-Marquee $lyricText $lyricClip 'once'
+$script:transMarquee = Add-Marquee $transText $transClip 'once'
+
+$marqueeTimer = New-Object System.Windows.Forms.Timer
+$marqueeTimer.Interval = 45
+$marqueeTimer.Add_Tick({
+  foreach ($m in $script:marquees) {
+    $textWidth = [System.Windows.Forms.TextRenderer]::MeasureText($m.Label.Text, $m.Label.Font).Width
+    $labelWidth = [Math]::Max($m.Label.Width, $textWidth)
+    $max = [Math]::Max(0, $labelWidth - $m.Clip.Width)
+    if ($max -le 0) {
+      $m.Offset = 0
+      if ($m.Mode -eq 'once') {
+        $m.Label.Left = [int](($m.Clip.Width - $labelWidth) / 2)
+      } else {
+        $m.Label.Left = 0
+      }
+      $m.Phase = 'pause'
+      $m.Ticks = 0
+      continue
+    }
+    $m.Ticks++
+    switch ($m.Phase) {
+      'pause' {
+        if ($m.Ticks -ge 28) { $m.Phase = 'left'; $m.Ticks = 0 }
+      }
+      'left' {
+        $m.Offset = [Math]::Min($max, $m.Offset + 1)
+        if ($m.Offset -ge $max) { $m.Phase = 'hold'; $m.Ticks = 0 }
+      }
+      'hold' {
+        if ($m.Ticks -ge 66) {
+          if ($m.Mode -eq 'bounce') { $m.Phase = 'right'; $m.Ticks = 0 }
+          else { $m.Offset = 0; $m.Phase = 'pause'; $m.Ticks = 0 }
+        }
+      }
+      'right' {
+        $m.Offset = [Math]::Max(0, $m.Offset - 1)
+        if ($m.Offset -le 0) { $m.Phase = 'pause'; $m.Ticks = 0 }
+      }
+    }
+    $m.Label.Left = -$m.Offset
+  }
+})
+$marqueeTimer.Start()
+
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 800
 $timer.Add_Tick({ Refresh-Float })
@@ -237,22 +471,86 @@ $timer.Start()
 $prev.Add_Click({ Invoke-FloatCommand 'prev' })
 $next.Add_Click({ Invoke-FloatCommand 'next' })
 $play.Add_Click({ Invoke-FloatCommand 'toggle' })
+function Get-TrackValue($bar, [int]$x) {
+  $pad = 10
+  $span = [Math]::Max(1, $bar.Width - 2 * $pad)
+  $ratio = ($x - $pad) / [double]$span
+  if ($ratio -lt 0) { $ratio = 0 }
+  if ($ratio -gt 1) { $ratio = 1 }
+  return [double]$bar.Minimum + $ratio * ([double]$bar.Maximum - [double]$bar.Minimum)
+}
+
 $vol.Add_MouseDown({ $script:volDragging = $true })
 $vol.Add_ValueChanged({ $volValue.Text = [string]$vol.Value })
 $vol.Add_MouseUp({
+  param($sender, $e)
   $script:volDragging = $false
+  $v = [int][Math]::Round((Get-TrackValue $vol $e.X))
+  $vol.Value = [Math]::Max(0, [Math]::Min(100, $v))
+  $volValue.Text = [string]$vol.Value
   Invoke-FloatCommand 'volume' ([double]$vol.Value / 100)
 })
 $seek.Add_MouseDown({ $script:seekDragging = $true })
 $seek.Add_MouseUp({
+  param($sender, $e)
   $script:seekDragging = $false
+  $v = [int][Math]::Round((Get-TrackValue $seek $e.X))
+  $seek.Value = [Math]::Max(0, [Math]::Min(1000, $v))
   if ($state -and $state.duration) { Invoke-FloatCommand 'seek' ([double]$state.duration * $seek.Value / 1000) }
 })
 $speaker.Add_Click({ Invoke-FloatCommand 'mute' })
+$adjust5.Add_Click({ $script:adjustStep = 5; Update-AdjustButtons })
+$adjust10.Add_Click({ $script:adjustStep = 10; Update-AdjustButtons })
+$adjust30.Add_Click({ $script:adjustStep = 30; Update-AdjustButtons })
+$adjustBack.Add_Click({
+  if ($script:state -and $script:state.duration) {
+    $target = [Math]::Max(0.0, [double]$script:state.position - [double]$script:adjustStep)
+    Invoke-FloatCommand 'seek' $target
+  }
+})
+$adjustFwd.Add_Click({
+  if ($script:state -and $script:state.duration) {
+    $target = [Math]::Min([double]$script:state.duration, [double]$script:state.position + [double]$script:adjustStep)
+    Invoke-FloatCommand 'seek' $target
+  }
+})
+$chorus.Add_Click({
+  if ($script:state -and $null -ne $script:state.chorusStart) {
+    Invoke-FloatCommand 'seek' ([double]$script:state.chorusStart)
+  }
+})
 
 $form.Add_Shown({
   Refresh-Float
   [DshFloatNative]::SetWindowPos($form.Handle, [IntPtr](-1), 0, 0, 0, 0, 0x0013) | Out-Null
 })
+
+function Enable-FloatDrag($control) {
+  $control.Add_MouseDown({
+    param($sender, $e)
+    if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
+      [void][DshFloatNative]::ReleaseCapture()
+      [void][DshFloatNative]::SendMessage($form.Handle, 0xA1, [IntPtr]0x2, [IntPtr]::Zero)
+    }
+  })
+}
+
+$close = New-Object System.Windows.Forms.Button
+$close.Text = '×'
+$close.Location = New-Object System.Drawing.Point(374, 4)
+$close.Size = New-Object System.Drawing.Size(22, 22)
+$close.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$close.FlatAppearance.BorderSize = 0
+$close.BackColor = $form.BackColor
+$close.ForeColor = [System.Drawing.Color]::FromArgb(190, 196, 212)
+$close.Font = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
+$close.TabStop = $false
+$close.Cursor = [System.Windows.Forms.Cursors]::Hand
+$close.Add_Click({ $form.Close() })
+$form.Controls.Add($close)
+
+foreach ($dragControl in @($form, $cover, $title, $artist, $badge, $spinner, $volValue, $cur, $dur)) {
+  Enable-FloatDrag $dragControl
+}
 
 [System.Windows.Forms.Application]::Run($form)

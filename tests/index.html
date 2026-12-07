@@ -1,0 +1,19 @@
+﻿<!doctype html>
+<html><head><meta charset="utf-8"><title>Music Session Test</title>
+<style>body{background:#10131c;color:#eee;font:16px Segoe UI;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0}img{width:280px;height:280px;border-radius:16px}button{font:16px Segoe UI;padding:8px 18px;margin:8px}</style></head>
+<body><img id="cover" src="cover.png"><h2>Midnight Protocol</h2><p>Test Artist · Test Album</p>
+<audio id="audio" src="test.wav" loop autoplay></audio>
+<div><button onclick="audio.currentTime=Math.max(0,audio.currentTime-10)">-10s</button><button onclick="audio.paused?audio.play():audio.pause()">Play/Pause</button><button onclick="audio.currentTime=Math.min(audio.duration,audio.currentTime+10)">+10s</button></div>
+<script>
+const audio=document.getElementById('audio');
+navigator.mediaSession.metadata=new MediaMetadata({title:'Midnight Protocol',artist:'Test Artist',album:'Test Album',artwork:[{src:'cover.png',sizes:'512x512',type:'image/png'}]});
+navigator.mediaSession.setActionHandler('play',()=>audio.play());
+navigator.mediaSession.setActionHandler('pause',()=>audio.pause());
+navigator.mediaSession.setActionHandler('seekto',(d)=>{if(d.seekTime!=null)audio.currentTime=d.seekTime});
+navigator.mediaSession.setActionHandler('seekforward',()=>audio.currentTime=Math.min(audio.duration,audio.currentTime+10));
+navigator.mediaSession.setActionHandler('seekbackward',()=>audio.currentTime=Math.max(0,audio.currentTime-10));
+navigator.mediaSession.setActionHandler('previoustrack',()=>{audio.currentTime=0});
+navigator.mediaSession.setActionHandler('nexttrack',()=>{audio.currentTime=0});
+function sync(){ if(Number.isFinite(audio.duration)) navigator.mediaSession.setPositionState({duration:audio.duration,playbackRate:audio.playbackRate,position:Math.min(audio.currentTime,audio.duration)}); }
+setInterval(sync,900); audio.addEventListener('loadedmetadata',sync); audio.play().then(sync).catch(e=>{document.title='BLOCKED '+e.message});
+</script></body></html>

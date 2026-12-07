@@ -1,7 +1,12 @@
 # Build output; only release archives are tracked
 dist/*
 !dist/dsh-music-widget-*.zip
-_music-test/
+tests/archive/
+tests/*.png
+tests/*.log
+tests/*.wav
+tests/client-head.js
+tests/readme-head.md
 node_modules/
 
 # Editor / OS noise

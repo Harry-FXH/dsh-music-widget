@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
     const PANEL_PLAYER_KEY = '__dshMusicPlayer'
     const PANEL_POLL_MS = 320
     const EDGE = 8
-    const VERSION = '1.7.2'
+    const VERSION = '1.8.14'
     const FEEDBACK_URL = 'https://github.com/Harry-FXH/dsh-music-widget/issues/new'
 
     const dictionaries = {
@@ -65,6 +65,8 @@ window.__ModuleLoader__.load({
         version: '版本',
         swapClicks: '左右键操作反转',
         swapClicksHint: '封面和音量按钮的左右键作用互换',
+        hoverTips: '悬停选项',
+        hoverTipsHint: '开启后隐藏鼠标悬停提示',
         startupPage: '启动时默认页',
         startupNone: '保持关闭',
         startupHome: '音乐主页',
@@ -137,6 +139,8 @@ window.__ModuleLoader__.load({
         version: 'Version',
         swapClicks: 'Swap left/right click',
         swapClicksHint: 'Swap primary and secondary click actions for cover and volume',
+        hoverTips: 'Hover hints',
+        hoverTipsHint: 'Hide tooltips shown when hovering',
         startupPage: 'Default page at startup',
         startupNone: 'Keep closed',
         startupHome: 'Music home',
@@ -886,10 +890,14 @@ window.__ModuleLoader__.load({
       }
     }
 
+    let hideHoverTips = false
+    function tip(value) { return hideHoverTips ? undefined : value }
+
     const DEFAULT_CONFIG = {
       swapClicks: false,
       startupPage: 'none',
       timeMode: 'total',
+      hideTips: false,
     }
 
     function readConfig() {
@@ -901,6 +909,7 @@ window.__ModuleLoader__.load({
           swapClicks: value?.swapClicks === true,
           startupPage: value?.startupPage === 'home' || value?.startupPage === 'lyrics' ? value.startupPage : 'none',
           timeMode: value?.timeMode === 'remaining' ? 'remaining' : 'total',
+          hideTips: value?.hideTips === true,
         }
       } catch {
         return { ...DEFAULT_CONFIG }
@@ -974,7 +983,7 @@ window.__ModuleLoader__.load({
       const track = snapshot.queue[index]
       if (track === null || typeof track !== 'object') return null
 
-      const duration = Math.max(0, Number(snapshot.duration) || Number(track.durationSec) || 0)
+      const duration = Math.max(0, Number(track.durationSec) || Number(snapshot.duration) || 0)
       const rawPosition = Math.max(0, Number(snapshot.currentTime) || 0)
       const position = duration > 0 ? Math.min(duration, rawPosition) : rawPosition
       const rawVolume = Number(snapshot.volume)
@@ -1003,6 +1012,7 @@ window.__ModuleLoader__.load({
           coverVersion: `${String(track.path || track.id || track.title || '')}|${String(track.album || '')}`,
           onlineProvider: typeof track.onlineProvider === 'string' ? track.onlineProvider : '',
           onlineId: track.onlineId === undefined || track.onlineId === null ? '' : String(track.onlineId),
+          trackPath: typeof track.path === 'string' ? track.path : '',
           appName: 'dsh-music-panel',
           source: 'panel',
           updatedAt: now,
@@ -1056,6 +1066,86 @@ window.__ModuleLoader__.load({
       }, [key, provider, id])
 
       return start
+    }
+
+
+    const lyricCache = new Map()
+
+    function parseLrcText(text) {
+      const lines = []
+      if (typeof text !== 'string' || text === '') return lines
+      for (const raw of text.split(/\r?\n/)) {
+        const stamps = [...raw.matchAll(/\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g)]
+        if (stamps.length === 0) continue
+        const body = raw.replace(/\[[^\]]+\]/g, '').trim()
+        for (const stamp of stamps) {
+          const fraction = stamp[3] === undefined ? 0 : Number(`0.${stamp[3].padEnd(3, '0')}`)
+          lines.push({ t: Number(stamp[1]) * 60 + Number(stamp[2]) + fraction, text: body, translation: '' })
+        }
+      }
+      return lines.sort((a, b) => a.t - b.t)
+    }
+
+    function normalizeLyricLines(payload) {
+      const source = Array.isArray(payload?.lines) ? payload.lines : parseLrcText(payload?.lrc || '')
+      const lines = source
+        .map((line) => ({
+          t: Number(line?.t ?? line?.time ?? 0),
+          end: Number(line?.end ?? 0),
+          text: String(line?.text ?? '').trim(),
+          translation: String(line?.translation ?? '').trim(),
+        }))
+        .filter((line) => Number.isFinite(line.t) && line.text !== '')
+      if (lines.length === 0) return []
+      const translationText = typeof payload?.translation === 'string' ? payload.translation : ''
+      if (translationText !== '') {
+        const translated = parseLrcText(translationText)
+        if (translated.length > 0) {
+          for (const line of lines) {
+            if (line.translation !== '') continue
+            const near = translated.find((item) => Math.abs(item.t - line.t) < 0.05)
+            if (near) line.translation = near.text
+          }
+        } else {
+          const rows = translationText.split(/\r?\n/).map((row) => row.trim())
+          if (rows.length === lines.length) lines.forEach((line, index) => { if (line.translation === '') line.translation = rows[index] })
+        }
+      }
+      return lines
+    }
+
+    /** Load timed lyric lines for the current panel track and expose the current line. */
+    function useCurrentLyrics(source, provider, id, path, position) {
+      const onlineKey = provider !== '' && id !== '' ? `${provider}:${id}` : ''
+      const localKey = path !== '' ? `path:${path}` : ''
+      const key = source === 'panel' ? (onlineKey || localKey) : ''
+      const [lyrics, setLyrics] = React.useState(() => (key !== '' && lyricCache.has(key) ? lyricCache.get(key) : []))
+      React.useEffect(() => {
+        if (key === '') { setLyrics([]); return undefined }
+        if (lyricCache.has(key)) { setLyrics(lyricCache.get(key)); return undefined }
+        const controller = new AbortController()
+        const url = onlineKey !== ''
+          ? `/music/online/lyric?provider=${encodeURIComponent(provider)}&id=${encodeURIComponent(id)}`
+          : `/music/lyrics?path=${encodeURIComponent(path)}`
+        void fetch(url, { cache: 'no-store', headers: { accept: 'application/json' }, signal: controller.signal })
+          .then((response) => (response.ok ? response.json() : null))
+          .then((payload) => {
+            if (!payload?.ok) return
+            const lines = normalizeLyricLines(payload)
+            lyricCache.set(key, lines)
+            setLyrics(lines)
+          })
+          .catch(() => { })
+        return () => controller.abort()
+      }, [key, onlineKey, localKey, provider, id, path])
+      const at = Number(position) || 0
+      for (let index = lyrics.length - 1; index >= 0; index -= 1) {
+        const line = lyrics[index]
+        if (at < line.t) continue
+        if (line.end > line.t && at >= line.end) break
+        return { text: line.text, translation: line.translation }
+      }
+      return { text: '', translation: '' }
     }
 
     function useTranslation(ctx) {
@@ -1378,7 +1468,7 @@ window.__ModuleLoader__.load({
       return h('div', {
         ref: wrapRef,
         className: `mw-marquee${scrollable ? ' is-scrollable' : ''}`,
-        title: text,
+        title: tip(text),
         role: scrollable ? 'button' : undefined,
         tabIndex: scrollable ? 0 : undefined,
         'aria-label': scrollable ? (replayLabel !== '' ? `${text}，${replayLabel}` : text) : undefined,
@@ -1419,7 +1509,7 @@ window.__ModuleLoader__.load({
           h('button', {
             type: 'button',
             className: 'mw-settings-close',
-            title: t('close'),
+            title: tip(t('close')),
             'aria-label': t('close'),
             onClick: onClose,
           }, '×'),
@@ -1436,6 +1526,20 @@ window.__ModuleLoader__.load({
             'aria-checked': config.swapClicks,
             'aria-label': t('swapClicks'),
             onClick: () => onChange({ swapClicks: !config.swapClicks }),
+          }),
+        ),
+        h('div', { className: 'mw-settings-row' },
+          h('div', { className: 'mw-settings-copy' },
+            h('span', { className: 'mw-settings-label' }, t('hoverTips')),
+            h('span', { className: 'mw-settings-hint' }, t('hoverTipsHint')),
+          ),
+          h('button', {
+            type: 'button',
+            className: `mw-switch${config.hideTips ? ' is-on' : ''}`,
+            role: 'switch',
+            'aria-checked': config.hideTips,
+            'aria-label': t('hoverTips'),
+            onClick: () => onChange({ hideTips: !config.hideTips }),
           }),
         ),
         h('div', { className: 'mw-settings-row' },
@@ -1499,7 +1603,7 @@ window.__ModuleLoader__.load({
             href: FEEDBACK_URL,
             target: '_blank',
             rel: 'noreferrer',
-            title: t('feedbackHint'),
+            title: tip(t('feedbackHint')),
           }, t('feedback')),
         ),
       ), document.body)
@@ -1569,6 +1673,17 @@ window.__ModuleLoader__.load({
         music.source === 'panel' ? (state?.onlineProvider || '') : '',
         music.source === 'panel' ? (state?.onlineId || '') : '',
       )
+      const chorusStartRef = React.useRef(chorusStart)
+      chorusStartRef.current = chorusStart
+      const lyrics = useCurrentLyrics(
+        music.source,
+        state?.onlineProvider || '',
+        state?.onlineId || '',
+        state?.trackPath || '',
+        state?.position || 0,
+      )
+      const lyricsRef = React.useRef(lyrics)
+      lyricsRef.current = lyrics
       const chorusFraction = chorusStart !== null && duration > 0
         ? Number(chorusStart) / duration
         : null
@@ -1581,6 +1696,15 @@ window.__ModuleLoader__.load({
       const connecting = state === null && music.starting
 
       const [config, setConfig] = React.useState(() => readConfig())
+      hideHoverTips = config.hideTips === true
+
+      React.useEffect(() => {
+        if (!config.hideTips) return undefined
+        const style = document.createElement('style')
+        style.textContent = '[role="tooltip"]{display:none!important}'
+        document.head.appendChild(style)
+        return () => style.remove()
+      }, [config.hideTips])
       const [guideOpen, setGuideOpen] = React.useState(() => !floatMode && !readGuideSeen())
       const [settingsAnchor, setSettingsAnchor] = React.useState(null)
       const [floatOpen, setFloatOpen] = React.useState(false)
@@ -1738,6 +1862,9 @@ window.__ModuleLoader__.load({
               muted: state.muted,
               coverUrl: state.coverUrl || '',
               source: m.source,
+              chorusStart: chorusStartRef.current,
+              lyricText: lyricsRef.current.text || '',
+              lyricTranslation: lyricsRef.current.translation || '',
             }),
           }).catch(() => { })
         }
@@ -2141,7 +2268,7 @@ window.__ModuleLoader__.load({
             ? h('button', {
               type: 'button',
               className: 'mw-button mw-float-close',
-              title: t('close'),
+              title: tip(t('close')),
               'aria-label': t('close'),
               onClick: () => { if (onCloseFloat !== null) onCloseFloat() },
             }, '×')
@@ -2149,7 +2276,7 @@ window.__ModuleLoader__.load({
           notice !== '' ? h('div', { className: 'mw-notice', role: 'status' }, notice) : null,
           h('div', {
             className: 'mw-main',
-            title: docked ? undefined : t('dragHint'),
+            title: tip(docked ? undefined : t('dragHint')),
             onPointerDown: beginDrag,
             onPointerMove: moveDrag,
             onPointerUp: endDrag,
@@ -2158,7 +2285,7 @@ window.__ModuleLoader__.load({
             h('button', {
               type: 'button',
               className: 'mw-cover',
-              title: `${config.swapClicks ? t('openPanelHome') : t('openLyrics')} / ${config.swapClicks ? t('openLyrics') : t('openPanelHome')} · ${title}`,
+              title: tip(`${config.swapClicks ? t('openPanelHome') : t('openLyrics')} / ${config.swapClicks ? t('openLyrics') : t('openPanelHome')} · ${title}`),
               'aria-label': config.swapClicks ? t('openPanelHome') : t('openLyrics'),
               onClick: config.swapClicks ? openPanelHome : openLyrics,
               onContextMenu: (event) => {
@@ -2183,7 +2310,7 @@ window.__ModuleLoader__.load({
                 h('button', {
                   type: 'button',
                   className: 'mw-button',
-                  title: t('previous'),
+                  title: tip(t('previous')),
                   'aria-label': t('previous'),
                   disabled: !canPrev,
                   onClick: () => { void postCommand('prev') },
@@ -2191,7 +2318,7 @@ window.__ModuleLoader__.load({
                 h('button', {
                   type: 'button',
                   className: 'mw-button mw-play',
-                  title: playing ? t('pause') : t('play'),
+                  title: tip(playing ? t('pause') : t('play')),
                   'aria-label': playing ? t('pause') : t('play'),
                   disabled: !canToggle,
                   onClick: () => { void postCommand('toggle') },
@@ -2199,7 +2326,7 @@ window.__ModuleLoader__.load({
                 h('button', {
                   type: 'button',
                   className: 'mw-button',
-                  title: t('next'),
+                  title: tip(t('next')),
                   'aria-label': t('next'),
                   disabled: !canNext,
                   onClick: () => { void postCommand('next') },
@@ -2208,7 +2335,7 @@ window.__ModuleLoader__.load({
                   type: 'button',
                   ref: settingsButtonRef,
                   className: 'mw-button mw-settings-button',
-                  title: t('settings'),
+                  title: tip(t('settings')),
                   'aria-label': t('settings'),
                   'aria-expanded': settingsAnchor !== null,
                   onClick: (event) => {
@@ -2225,7 +2352,7 @@ window.__ModuleLoader__.load({
                     h('button', {
                       type: 'button',
                       className: `mw-mode-btn${music.mode === 'system' ? ' is-active' : ''}`,
-                      title: t('systemPlayer'),
+                      title: tip(t('systemPlayer')),
                       'aria-label': t('systemPlayer'),
                       'aria-pressed': music.mode === 'system',
                       onClick: () => switchMode('sys'),
@@ -2233,7 +2360,7 @@ window.__ModuleLoader__.load({
                     h('button', {
                       type: 'button',
                       className: `mw-mode-btn${music.mode === 'panel' ? ' is-active' : ''}`,
-                      title: t('panelPlayer'),
+                      title: tip(t('panelPlayer')),
                       'aria-label': t('panelPlayer'),
                       'aria-pressed': music.mode === 'panel',
                       onClick: () => switchMode('dsh'),
@@ -2247,7 +2374,7 @@ window.__ModuleLoader__.load({
             h('button', {
               type: 'button',
               className: 'mw-button mw-mute',
-              title: `${muted ? t('unmute') : t('mute')} · ${activeVolumeTarget === 'panel' ? t('panelVolume') : t('systemVolume')}`,
+              title: tip(`${muted ? t('unmute') : t('mute')} · ${activeVolumeTarget === 'panel' ? t('panelVolume') : t('systemVolume')}`),
               'aria-label': muted ? t('unmute') : t('mute'),
               'aria-pressed': muted,
               'data-volume-target': activeVolumeTarget,
@@ -2287,7 +2414,7 @@ window.__ModuleLoader__.load({
             ),
             h('span', {
               className: 'mw-volume-value',
-              title: `${t('volumeValue')} ${Math.round(volumePercent)}%`,
+              title: tip(`${t('volumeValue')} ${Math.round(volumePercent)}%`),
               'aria-label': `${t('volumeValue')} ${Math.round(volumePercent)}%`,
             }, `${Math.round(volumePercent)}`),
           ),
@@ -2302,7 +2429,7 @@ window.__ModuleLoader__.load({
                 type: 'button',
                 className: 'mw-adjust-btn',
                 disabled: !canSeek,
-                title: `${t('seekBack')} ${seekStep} ${t('seconds')}`,
+                title: tip(`${t('seekBack')} ${seekStep} ${t('seconds')}`),
                 'aria-label': `${t('seekBack')} ${seekStep} ${t('seconds')}`,
                 onClick: () => nudge(-seekStep),
               }, '←'),
@@ -2311,14 +2438,14 @@ window.__ModuleLoader__.load({
                 type: 'button',
                 className: `mw-step${seekStep === seconds ? ' is-active' : ''}`,
                 'aria-pressed': seekStep === seconds,
-                title: `${seconds} ${t('seconds')}`,
+                title: tip(`${seconds} ${t('seconds')}`),
                 onClick: () => setSeekStep(seconds),
               }, String(seconds))),
               h('button', {
                 type: 'button',
                 className: 'mw-adjust-btn',
                 disabled: !canSeek,
-                title: `${t('seekForward')} ${seekStep} ${t('seconds')}`,
+                title: tip(`${t('seekForward')} ${seekStep} ${t('seconds')}`),
                 'aria-label': `${t('seekForward')} ${seekStep} ${t('seconds')}`,
                 onClick: () => nudge(seekStep),
               }, '→'),
@@ -2327,7 +2454,7 @@ window.__ModuleLoader__.load({
               type: 'button',
               className: 'mw-time is-total mw-time-btn',
               disabled: !(duration > 0),
-              title: showRemaining ? t('showTotal') : t('showRemaining'),
+              title: tip(showRemaining ? t('showTotal') : t('showRemaining')),
               'aria-label': showRemaining ? t('showTotal') : t('showRemaining'),
               onClick: () => setShowRemaining((value) => !value),
             }, totalTime),
@@ -2367,7 +2494,7 @@ window.__ModuleLoader__.load({
                 type: 'button',
                 className: 'mw-chorus',
                 style: { left: `${chorusFraction * 100}%` },
-                title: `${t('chorusMarker')} · ${formatTime(chorusStart)}`,
+                title: tip(`${t('chorusMarker')} · ${formatTime(chorusStart)}`),
                 'aria-label': `${t('chorusMarker')} ${formatTime(chorusStart)}`,
                 disabled: !canSeek,
                 onClick: (event) => {
