@@ -74,6 +74,17 @@ window.__ModuleLoader__.load({
         timeDefault: '时间后项默认',
         timeTotal: '显示总时长',
         timeRemaining: '显示剩余时间',
+        localApp: '本地应用',
+        localAppHint: '填写 exe 完整路径，输入后自动保存',
+        localAppPlaceholder: 'D:\\KGMusic\\KuGou.exe',
+        localAppPick: '选择文件…',
+        localAppPicking: '正在选择…',
+        localAppSelected: '已选择路径',
+        localAppLaunch: '启动应用',
+        localAppStarting: '正在启动…',
+        localAppStarted: '已启动',
+        localAppEmpty: '请先填写应用路径',
+        localAppFailed: '启动失败',
         floatingWindow: '显示悬浮窗',
         closeFloating: '关闭悬浮窗',
         floatingUnavailable: '当前环境不支持独立悬浮窗',
@@ -148,6 +159,17 @@ window.__ModuleLoader__.load({
         timeDefault: 'Trailing time shows',
         timeTotal: 'Total duration',
         timeRemaining: 'Remaining time',
+        localApp: 'Local app',
+        localAppHint: 'Full path to an exe; saved as you type',
+        localAppPlaceholder: 'D:\\KGMusic\\KuGou.exe',
+        localAppPick: 'Choose file…',
+        localAppPicking: 'Choosing…',
+        localAppSelected: 'Path selected',
+        localAppLaunch: 'Launch app',
+        localAppStarting: 'Launching…',
+        localAppStarted: 'Launched',
+        localAppEmpty: 'Enter an app path first',
+        localAppFailed: 'Launch failed',
         floatingWindow: 'Show floating window',
         closeFloating: 'Close floating window',
         floatingUnavailable: 'This environment cannot open a floating window',
@@ -507,6 +529,36 @@ window.__ModuleLoader__.load({
         border-color: transparent;
         background: var(--dsw-alias-state-business-primary, #4176e6);
         color: #fff;
+      }
+      .mw-settings-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        padding: 6px 0;
+      }
+      .mw-settings-input {
+        width: 100%;
+        box-sizing: border-box;
+        margin: 0;
+        padding: 5px 6px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+        font: inherit;
+        font-size: 10px;
+        outline: none;
+      }
+      .mw-settings-input:focus { border-color: rgba(120, 160, 255, 0.8); }
+      .mw-settings-input::placeholder { color: rgba(255, 255, 255, 0.32); }
+      .mw-settings-app-actions { display: flex; gap: 5px; }
+      .mw-settings-pick, .mw-settings-launch { flex: 1 1 0; width: auto; min-width: 0; }
+      .mw-settings-action:disabled { opacity: 0.5; cursor: default; }
+      .mw-settings-status {
+        color: rgba(255, 255, 255, 0.55);
+        font-size: 9px;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
       }
       .mw-settings-about {
         padding: 7px 8px;
@@ -898,6 +950,7 @@ window.__ModuleLoader__.load({
       startupPage: 'none',
       timeMode: 'total',
       hideTips: false,
+      localAppPath: '',
     }
 
     function readConfig() {
@@ -910,6 +963,7 @@ window.__ModuleLoader__.load({
           startupPage: value?.startupPage === 'home' || value?.startupPage === 'lyrics' ? value.startupPage : 'none',
           timeMode: value?.timeMode === 'remaining' ? 'remaining' : 'total',
           hideTips: value?.hideTips === true,
+          localAppPath: typeof value?.localAppPath === 'string' ? value.localAppPath.slice(0, 1024) : '',
         }
       } catch {
         return { ...DEFAULT_CONFIG }
@@ -1489,7 +1543,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function SettingsPanel({ t, config, onChange, anchor, onClose, floatOpen, onToggleFloat, onShowGuide }) {
+    function SettingsPanel({ t, config, onChange, anchor, onClose, floatOpen, onToggleFloat, onShowGuide, onLaunch, onPick, picking, launchStatus }) {
       const [showAbout, setShowAbout] = React.useState(false)
       const width = 264
       const left = Math.min(
@@ -1566,6 +1620,35 @@ window.__ModuleLoader__.load({
             h('option', { value: 'total' }, t('timeTotal')),
             h('option', { value: 'remaining' }, t('timeRemaining')),
           ),
+        ),
+        h('div', { className: 'mw-settings-divider' }),
+        h('div', { className: 'mw-settings-stack' },
+          h('span', { className: 'mw-settings-label' }, t('localApp')),
+          h('span', { className: 'mw-settings-hint' }, t('localAppHint')),
+          h('input', {
+            className: 'mw-settings-input',
+            type: 'text',
+            value: config.localAppPath,
+            placeholder: t('localAppPlaceholder'),
+            maxLength: 1024,
+            spellCheck: false,
+            'aria-label': t('localApp'),
+            onChange: (event) => onChange({ localAppPath: event.target.value }),
+          }),
+          h('div', { className: 'mw-settings-app-actions' },
+            h('button', {
+              type: 'button',
+              className: 'mw-settings-action mw-settings-pick',
+              disabled: picking,
+              onClick: onPick,
+            }, picking ? t('localAppPicking') : t('localAppPick')),
+            h('button', {
+              type: 'button',
+              className: 'mw-settings-action is-primary mw-settings-launch',
+              onClick: onLaunch,
+            }, t('localAppLaunch')),
+          ),
+          launchStatus ? h('div', { className: 'mw-settings-status' }, launchStatus) : null,
         ),
         h('div', { className: 'mw-settings-row' },
           h('span', { className: 'mw-settings-label' }, t('floatingWindow')),
@@ -1726,12 +1809,59 @@ window.__ModuleLoader__.load({
       const volumeState = activeVolumeTarget === 'panel' ? music.panelState : music.systemState
       const volumeReady = volumeState !== null && typeof volumeState?.volume === 'number' && Number.isFinite(volumeState.volume)
 
+      const [localAppStatus, setLocalAppStatus] = React.useState('')
+      const [pickingLocalApp, setPickingLocalApp] = React.useState(false)
+
       const updateConfig = (patch) => {
         setConfig((previous) => {
           const next = { ...previous, ...patch }
           saveConfig(next)
           return next
         })
+      }
+
+      const pickLocalApp = async () => {
+        setPickingLocalApp(true)
+        try {
+          const response = await fetch('/music-widget/pick-app', { method: 'POST' })
+          let payload = null
+          try { payload = await response.json() } catch { payload = null }
+          if (!response.ok || payload?.ok !== true) {
+            throw new Error(payload?.error?.message || `HTTP ${response.status}`)
+          }
+          if (payload.path) {
+            updateConfig({ localAppPath: payload.path })
+            setLocalAppStatus(t('localAppSelected'))
+          }
+        } catch (error) {
+          setLocalAppStatus(`${t('localAppFailed')}: ${error instanceof Error ? error.message : String(error)}`)
+        } finally {
+          setPickingLocalApp(false)
+        }
+      }
+
+      const launchLocalApp = async () => {
+        const target = String(config.localAppPath || '').trim()
+        if (!target) {
+          setLocalAppStatus(t('localAppEmpty'))
+          return
+        }
+        setLocalAppStatus(t('localAppStarting'))
+        try {
+          const response = await fetch('/music-widget/launch-app', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ path: target }),
+          })
+          let payload = null
+          try { payload = await response.json() } catch { payload = null }
+          if (!response.ok || payload?.ok !== true) {
+            throw new Error(payload?.error?.message || `HTTP ${response.status}`)
+          }
+          setLocalAppStatus(t('localAppStarted'))
+        } catch (error) {
+          setLocalAppStatus(`${t('localAppFailed')}: ${error instanceof Error ? error.message : String(error)}`)
+        }
       }
 
       React.useEffect(() => {
@@ -2532,6 +2662,10 @@ window.__ModuleLoader__.load({
               }
               await openFloatingWindow()
             },
+            onLaunch: launchLocalApp,
+            onPick: pickLocalApp,
+            picking: pickingLocalApp,
+            launchStatus: localAppStatus,
             onShowGuide: () => {
               setSettingsAnchor(null)
               setGuideOpen(true)

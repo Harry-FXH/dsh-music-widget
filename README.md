@@ -12,7 +12,7 @@ DeepSeek Harness 侧边栏的 Windows 音乐控件。停靠在左侧工作区底
 
 ![悬浮窗预览](preview-float.png)
 
-当前版本：`1.8.21`
+当前版本：`1.8.24`
 
 ## 功能
 
@@ -58,6 +58,7 @@ DeepSeek Harness 侧边栏的 Windows 音乐控件。停靠在左侧工作区底
 - 时间后项默认显示“总时长”或“剩余时间”。
 - 显示 / 关闭悬浮窗。
 - 隐藏悬停提示。
+- 本地应用：可手动填写 exe 完整路径，或点“选择文件”从系统对话框选取；路径输入即保存，并可在下方一键启动。
 - 使用说明入口。
 - 提交反馈（跳转 GitHub Issues）。
 
@@ -73,7 +74,7 @@ DeepSeek Harness 侧边栏的 Windows 音乐控件。停靠在左侧工作区底
 
 ## 安装
 
-1. 下载 [最新安装包](https://github.com/Harry-FXH/dsh-music-widget/raw/main/dist/dsh-music-widget-1.8.21.zip)，或从 [Releases](https://github.com/Harry-FXH/dsh-music-widget/releases) 选择版本。
+1. 下载 [最新安装包](https://github.com/Harry-FXH/dsh-music-widget/raw/main/dist/dsh-music-widget-1.8.24.zip)，或从 [Releases](https://github.com/Harry-FXH/dsh-music-widget/releases) 选择版本。
 2. 解压整个 zip。
 3. 双击 `install.cmd`，或右键 `install.ps1` 选择“使用 PowerShell 运行”。
 4. 完全退出并重新启动 DeepSeek Harness。

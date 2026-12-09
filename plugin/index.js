@@ -6,10 +6,10 @@
  * default render endpoint's volume. This module keeps that helper alive, turns
  * its NDJSON state stream into the widget's HTTP API, and forwards commands.
  */
-import { spawn, spawnSync } from 'node:child_process'
+import { execFile, spawn, spawnSync } from 'node:child_process'
 import { createReadStream, existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { registerFloat } from './float.js'
 
@@ -18,6 +18,8 @@ const HELPER = join(HERE, 'helper.ps1')
 const STATE_ROUTE = '/music-widget/state'
 const COVER_ROUTE = '/music-widget/cover'
 const COMMAND_ROUTE = '/music-widget/command'
+const LAUNCH_ROUTE = '/music-widget/launch-app'
+const PICK_APP_ROUTE = '/music-widget/pick-app'
 const COMMAND_ACTIONS = new Set(['prev', 'next', 'toggle', 'seek', 'volume', 'mute'])
 const MAX_BODY_BYTES = 4096
 
@@ -308,6 +310,93 @@ export function apply(ctx) {
       createReadStream(coverFile).pipe(res)
     },
   }), 'music-widget: cover route')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: PICK_APP_ROUTE,
+    handler: async (req, res) => {
+      if (req.method !== 'POST') {
+        res.writeHead(405, { allow: 'POST' })
+        res.end('method not allowed')
+        return
+      }
+      if (!admit(ctx, req, res)) return
+
+      const script = [
+        'Add-Type -AssemblyName System.Windows.Forms',
+        "$d = New-Object System.Windows.Forms.OpenFileDialog",
+        "$d.Title = '选择本地应用'",
+        "$d.Filter = '应用程序 (*.exe)|*.exe'",
+        '$d.CheckFileExists = $true',
+        '$d.Multiselect = $false',
+        'if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.FileName) }',
+      ].join('; ')
+
+      execFile(powershellPath(), ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-Command', script], {
+        windowsHide: true,
+        timeout: 120000,
+        maxBuffer: 64 * 1024,
+        encoding: 'utf8',
+      }, (error, stdout) => {
+        if (error && error.killed) {
+          sendJson(res, 408, failure('music-widget/pick-timeout', '选择文件超时。'))
+          return
+        }
+        if (error) {
+          sendJson(res, 500, failure('music-widget/pick-failed', error.message || '无法打开选择文件对话框。'))
+          return
+        }
+        const selected = typeof stdout === 'string' ? stdout.trim() : ''
+        sendJson(res, 200, { ok: true, path: selected || null })
+      })
+    },
+  }), 'music-widget: pick local app')
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: LAUNCH_ROUTE,
+    handler: async (req, res) => {
+      if (req.method !== 'POST') {
+        res.writeHead(405, { allow: 'POST' })
+        res.end('method not allowed')
+        return
+      }
+      if (!admit(ctx, req, res)) return
+
+      let body
+      try {
+        body = JSON.parse(await readBody(req))
+      } catch (error) {
+        sendJson(res, 400, failure('music-widget/bad-json', error instanceof Error && error.message === 'body too large'
+          ? '请求内容过大。'
+          : '请求内容不是有效的 JSON。'))
+        return
+      }
+
+      const target = typeof body?.path === 'string' ? body.path.trim() : ''
+      if (!target || target.length > 1024 || !isAbsolute(target)) {
+        sendJson(res, 400, failure('music-widget/bad-app-path', '请填写本地应用的完整 exe 路径。'))
+        return
+      }
+      if (!target.toLowerCase().endsWith('.exe')) {
+        sendJson(res, 400, failure('music-widget/bad-app-path', '目前仅支持启动 .exe 程序。'))
+        return
+      }
+
+      try {
+        if (!statSync(target).isFile()) {
+          sendJson(res, 404, failure('music-widget/app-missing', '找不到该应用，请检查路径。'))
+          return
+        }
+        const child = spawn(target, [], { detached: true, stdio: 'ignore', windowsHide: false })
+        child.on('error', () => {})
+        child.unref()
+        sendJson(res, 202, { ok: true })
+      } catch (error) {
+        sendJson(res, 404, failure('music-widget/app-launch-failed', error instanceof Error ? error.message : String(error)))
+      }
+    },
+  }), 'music-widget: launch local app')
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',

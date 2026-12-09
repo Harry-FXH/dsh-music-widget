@@ -525,12 +525,16 @@ $form.Add_Shown({
   [DshFloatNative]::SetWindowPos($form.Handle, [IntPtr](-1), 0, 0, 0, 0, 0x0013) | Out-Null
 })
 
+function Start-FloatDrag {
+  [void][DshFloatNative]::ReleaseCapture()
+  [void][DshFloatNative]::SendMessage($form.Handle, 0xA1, [IntPtr]0x2, [IntPtr]::Zero)
+}
+
 function Enable-FloatDrag($control) {
   $control.Add_MouseDown({
     param($sender, $e)
     if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
-      [void][DshFloatNative]::ReleaseCapture()
-      [void][DshFloatNative]::SendMessage($form.Handle, 0xA1, [IntPtr]0x2, [IntPtr]::Zero)
+      Start-FloatDrag
     }
   })
 }
@@ -549,7 +553,14 @@ $close.Cursor = [System.Windows.Forms.Cursors]::Hand
 $close.Add_Click({ $form.Close() })
 $form.Controls.Add($close)
 
-foreach ($dragControl in @($form, $cover, $title, $artist, $badge, $spinner, $volValue, $cur, $dur)) {
+$form.Add_MouseDown({
+  param($sender, $e)
+  if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left -and $e.Y -le 160) {
+    Start-FloatDrag
+  }
+})
+
+foreach ($dragControl in @($cover, $titleClip, $title, $artistClip, $artist, $badge, $spinner)) {
   Enable-FloatDrag $dragControl
 }
 
