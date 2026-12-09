@@ -2522,7 +2522,7 @@ window.__ModuleLoader__.load({
                 }
               },
             }, h(SpeakerIcon, { muted })),
-            h('div', { className: 'mw-slider', title: `${t('volume')} ${Math.round(volumePercent)}% · ${activeVolumeTarget === 'panel' ? t('panelVolume') : t('systemVolume')}` },
+            h('div', { className: 'mw-slider', title: tip(`${t('volume')} ${Math.round(volumePercent)}% · ${activeVolumeTarget === 'panel' ? t('panelVolume') : t('systemVolume')}`) },
               h('div', { className: 'mw-track' },
                 h('div', { className: 'mw-fill', style: { width: `${volumePercent}%` } }),
               ),
@@ -2591,7 +2591,7 @@ window.__ModuleLoader__.load({
           ),
           h('div', { className: 'mw-progress-wrap' },
             h('div', { className: 'mw-progress' },
-            h('div', { className: 'mw-slider', title: `${t('progress')} ${formatTime(currentPosition)} / ${formatTime(duration)}` },
+            h('div', { className: 'mw-slider', title: tip(`${t('progress')} ${formatTime(currentPosition)} / ${formatTime(duration)}`) },
               h('div', { className: 'mw-track' },
                 h('div', { className: 'mw-fill', style: { width: `${progressPercent}%` } }),
               ),
