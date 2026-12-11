@@ -547,7 +547,7 @@ function Refresh-Float {
     }
     $cur.Text = Format-Time $state.position
     $dur.Text = Format-Time $state.duration
-    $chorus.Visible = $false
+    $showChorus = $false
     $chorusAt = $null
     if ($state.PSObject.Properties['chorusStart']) { $chorusAt = $state.chorusStart }
     if ($null -ne $chorusAt -and [double]$state.duration -gt 0) {
@@ -555,9 +555,10 @@ function Refresh-Float {
       if ($chorusFraction -gt 0.015 -and $chorusFraction -lt 0.985) {
         $chorus.Left = [int]($seek.Left + $chorusFraction * ($seek.Width - $chorus.Width))
         $chorus.Top = $seek.Top + $seek.Height
-        $chorus.Visible = $true
+        $showChorus = $true
       }
     }
+    if ($chorus.Visible -ne $showChorus) { $chorus.Visible = $showChorus }
     $lyricLine = ''
     $lyricTranslation = ''
     $hasLyrics = $false
@@ -698,7 +699,9 @@ $chorus.Add_Click({
 })
 
 $form.Add_Shown({
+  $form.ShowInTaskbar = $false
   Refresh-Float
+  $form.TopMost = $true
   [DshFloatNative]::SetWindowPos($form.Handle, [IntPtr](-1), 0, 0, 0, 0, 0x0013) | Out-Null
 })
 

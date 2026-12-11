@@ -16,7 +16,7 @@
     const PANEL_PLAYER_KEY = '__dshMusicPlayer'
     const PANEL_POLL_MS = 320
     const EDGE = 8
-    const VERSION = '1.8.35'
+    const VERSION = '1.8.36'
     const FEEDBACK_URL = 'https://github.com/Harry-FXH/dsh-music-widget/issues/new'
 
     function greatestCommonDivisor(a, b) {
@@ -1174,6 +1174,7 @@
           setStart(chorusStartCache.get(key))
           return undefined
         }
+        setStart(null)
         let alive = true
         const controller = new AbortController()
         fetch(`/music/online/chorus?provider=${encodeURIComponent(provider)}&id=${encodeURIComponent(id)}`, {
@@ -1193,13 +1194,15 @@
             if (alive) setStart(earliest)
           })
           .catch(() => {
-            if (alive) setStart(null)
+            if (!alive) return
+            chorusStartCache.set(key, null)
+            setStart(null)
           })
         return () => {
           alive = false
           controller.abort()
         }
-      }, [key, provider, id])
+      }, [key])
 
       return start
     }
@@ -1789,19 +1792,6 @@
             h('option', { value: 'remaining' }, t('timeRemaining')),
           ),
         ),
-        h('div', { className: 'mw-settings-row' },
-          h('span', { className: 'mw-settings-label' }, t('lyricAlign')),
-          h('select', {
-            className: 'mw-settings-select',
-            value: config.lyricAlign,
-            'aria-label': t('lyricAlign'),
-            onChange: (event) => onChange({ lyricAlign: event.target.value === 'left' || event.target.value === 'right' ? event.target.value : 'center' }),
-          },
-            h('option', { value: 'left' }, t('lyricAlignLeft')),
-            h('option', { value: 'center' }, t('lyricAlignCenter')),
-            h('option', { value: 'right' }, t('lyricAlignRight')),
-          ),
-        ),
         h('div', { className: 'mw-settings-stack' },
           h('span', { className: 'mw-settings-label' }, t('localApp')),
           h('span', { className: 'mw-settings-hint' }, t('localAppHint')),
@@ -1837,6 +1827,19 @@
             className: `mw-settings-action${floatOpen ? '' : ' is-primary'}`,
             onClick: onToggleFloat,
           }, floatOpen ? t('closeFloating') : t('floatingWindow')),
+        ),
+        h('div', { className: 'mw-settings-row' },
+          h('span', { className: 'mw-settings-label' }, t('lyricAlign')),
+          h('select', {
+            className: 'mw-settings-select',
+            value: config.lyricAlign,
+            'aria-label': t('lyricAlign'),
+            onChange: (event) => onChange({ lyricAlign: event.target.value === 'left' || event.target.value === 'right' ? event.target.value : 'center' }),
+          },
+            h('option', { value: 'left' }, t('lyricAlignLeft')),
+            h('option', { value: 'center' }, t('lyricAlignCenter')),
+            h('option', { value: 'right' }, t('lyricAlignRight')),
+          ),
         ),
         h('div', { className: 'mw-settings-stack mw-calibration' },
           h('span', { className: 'mw-settings-label' }, t('lyricCalibration')),
