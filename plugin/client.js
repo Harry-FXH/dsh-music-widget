@@ -16,7 +16,7 @@
     const PANEL_PLAYER_KEY = '__dshMusicPlayer'
     const PANEL_POLL_MS = 320
     const EDGE = 8
-    const VERSION = '1.8.34'
+    const VERSION = '1.8.35'
     const FEEDBACK_URL = 'https://github.com/Harry-FXH/dsh-music-widget/issues/new'
 
     function greatestCommonDivisor(a, b) {
@@ -94,6 +94,10 @@
         timeRemaining: '显示剩余时间',
         lyricCalibration: '悬浮窗歌词校准',
         lyricCalibrationHint: '点击按钮在当前值基础上增减，单位毫秒；正值提前，负值延后',
+        lyricAlign: '歌词对齐',
+        lyricAlignLeft: '靠左',
+        lyricAlignCenter: '居中',
+        lyricAlignRight: '靠右',
         localApp: '本地应用',
         localAppHint: '填写 exe 完整路径，输入后自动保存',
         localAppPlaceholder: 'D:\\KGMusic\\KuGou.exe',
@@ -181,6 +185,10 @@
         timeRemaining: 'Remaining time',
         lyricCalibration: 'Floating lyrics calibration',
         lyricCalibrationHint: 'Adjusts the current value; positive advances, negative delays (ms)',
+        lyricAlign: 'Lyric alignment',
+        lyricAlignLeft: 'Left',
+        lyricAlignCenter: 'Center',
+        lyricAlignRight: 'Right',
         localApp: 'Local app',
         localAppHint: 'Full path to an exe; saved as you type',
         localAppPlaceholder: 'D:\\KGMusic\\KuGou.exe',
@@ -1018,6 +1026,7 @@
       timeMode: 'total',
       hideTips: false,
       lyricOffset: 500,
+      lyricAlign: 'center',
       localAppPath: '',
     }
 
@@ -1035,6 +1044,7 @@
             const offset = Number(value?.lyricOffset)
             return Number.isFinite(offset) ? Math.max(-2000, Math.min(2000, Math.round(offset))) : 500
           })(),
+          lyricAlign: value?.lyricAlign === 'left' || value?.lyricAlign === 'right' ? value.lyricAlign : 'center',
           localAppPath: typeof value?.localAppPath === 'string' ? value.localAppPath.slice(0, 1024) : '',
         }
       } catch {
@@ -1265,13 +1275,99 @@
         return () => controller.abort()
       }, [key, onlineKey, localKey, provider, id, path])
       const at = Number(position) || 0
-      for (let index = lyrics.length - 1; index >= 0; index -= 1) {
-        const line = lyrics[index]
-        if (at < line.t) continue
-        if (line.end > line.t && at >= line.end) break
-        return { text: line.text, translation: line.translation, hasLyrics: lyrics.length > 0 }
+      let index = -1
+      for (let i = lyrics.length - 1; i >= 0; i -= 1) {
+        if (at >= lyrics[i].t) { index = i; break }
       }
-      return { text: '', translation: '', hasLyrics: lyrics.length > 0 }
+      if (lyrics.length === 0) return { text: '', translation: '', hasLyrics: false, index: -1, lines: [] }
+      if (index < 0) {
+        // 前奏阶段也先给第一句，避免切换前先闪一帧空白。
+        const first = lyrics[0]
+        return { text: first.text, translation: first.translation, hasLyrics: true, index: 0, lines: lyrics }
+      }
+      let shownIndex = index
+      const line = lyrics[index]
+      if (line.end > line.t && at >= line.end && index + 1 < lyrics.length) {
+        // 当前句已结束、下一句还没到：直接顶下一句，填掉中间黑屏。
+        shownIndex = index + 1
+      }
+      const shown = lyrics[shownIndex]
+      const next = lyrics[shownIndex + 1]
+      return {
+        text: shown.text,
+        translation: shown.translation || (next ? next.text : ''),
+        hasLyrics: true,
+        index: shownIndex,
+        lines: lyrics,
+      }
+    }
+
+    /**
+     * 极端快歌兜底：位置一次跨过 2 行时，把漏掉的行压进最多 2 条的临时队列，
+     * 每条停留 150ms 后立即回到当前行。队列只保留文本，播完清空，不累积历史。
+     */
+    function useQueuedLyrics(input, playing) {
+      const [shown, setShown] = React.useState(input)
+      const inputRef = React.useRef(input)
+      const lastIndexRef = React.useRef(-1)
+      const queueRef = React.useRef([])
+      const timerRef = React.useRef(null)
+      inputRef.current = input
+
+      React.useEffect(() => {
+        const clear = () => {
+          queueRef.current = []
+          if (timerRef.current !== null) {
+            clearTimeout(timerRef.current)
+            timerRef.current = null
+          }
+        }
+        const index = Number(input.index)
+        if (!input.hasLyrics || !playing) {
+          clear()
+          lastIndexRef.current = index
+          setShown(input)
+          return
+        }
+        const last = lastIndexRef.current
+        if (last < 0) {
+          lastIndexRef.current = index
+          setShown(input)
+          return
+        }
+        if (index > last + 1 && index - last <= 3 && timerRef.current === null) {
+          const lines = Array.isArray(input.lines) ? input.lines : []
+          const missed = lines.slice(last + 1, index).slice(-2)
+          if (missed.length > 0) {
+            queueRef.current = missed.map((line, offset) => ({
+              text: line.text,
+              translation: line.translation || (missed[offset + 1] ? missed[offset + 1].text : input.translation),
+              hasLyrics: true,
+            }))
+            const pump = () => {
+              const item = queueRef.current.shift()
+              if (item) {
+                setShown(item)
+                timerRef.current = setTimeout(pump, 150)
+              } else {
+                timerRef.current = null
+                setShown(inputRef.current)
+              }
+            }
+            pump()
+          }
+        } else if (timerRef.current === null) {
+          setShown(input)
+        }
+        lastIndexRef.current = index
+      }, [input.index, input.text, input.translation, input.hasLyrics, playing])
+
+      React.useEffect(() => () => {
+        queueRef.current = []
+        if (timerRef.current !== null) clearTimeout(timerRef.current)
+      }, [])
+
+      return shown
     }
 
     function useTranslation(ctx) {
@@ -1693,6 +1789,19 @@
             h('option', { value: 'remaining' }, t('timeRemaining')),
           ),
         ),
+        h('div', { className: 'mw-settings-row' },
+          h('span', { className: 'mw-settings-label' }, t('lyricAlign')),
+          h('select', {
+            className: 'mw-settings-select',
+            value: config.lyricAlign,
+            'aria-label': t('lyricAlign'),
+            onChange: (event) => onChange({ lyricAlign: event.target.value === 'left' || event.target.value === 'right' ? event.target.value : 'center' }),
+          },
+            h('option', { value: 'left' }, t('lyricAlignLeft')),
+            h('option', { value: 'center' }, t('lyricAlignCenter')),
+            h('option', { value: 'right' }, t('lyricAlignRight')),
+          ),
+        ),
         h('div', { className: 'mw-settings-stack' },
           h('span', { className: 'mw-settings-label' }, t('localApp')),
           h('span', { className: 'mw-settings-hint' }, t('localAppHint')),
@@ -1871,13 +1980,14 @@
         if (!playing || music.stale || !Number.isFinite(Number(state?.updatedAt))) return base
         return base + Math.max(0, (clock - Number(state.updatedAt)) / 1000)
       })()
-      const lyrics = useCurrentLyrics(
+      const rawLyrics = useCurrentLyrics(
         music.source,
         state?.onlineProvider || '',
         state?.onlineId || '',
         state?.trackPath || '',
         lyricPosition + (Number(config.lyricOffset) || 0) / 1000,
       )
+      const lyrics = useQueuedLyrics(rawLyrics, playing)
       const lyricsRef = React.useRef(lyrics)
       lyricsRef.current = lyrics
       const chorusFraction = chorusStart !== null && duration > 0
@@ -2106,6 +2216,7 @@
               source: m.source,
               chorusStart: chorusStartRef.current,
               lyricOffset: Number(configRef.current.lyricOffset) || 0,
+              lyricAlign: configRef.current.lyricAlign || 'center',
               lyricText: lyricsRef.current.text || '',
               lyricTranslation: lyricsRef.current.translation || '',
               hasLyrics: lyricsRef.current.hasLyrics === true,
@@ -2160,7 +2271,7 @@
           if (floatPushRef.current !== null) floatPushRef.current()
         }, 30)
         return () => clearTimeout(timer)
-      }, [floatMode, lyrics.text, lyrics.translation, lyrics.hasLyrics])
+      }, [floatMode, lyrics.text, lyrics.translation, lyrics.hasLyrics, config.lyricAlign])
 
       const beginDrag = (event) => {
         if (docked || event.button !== 0) return

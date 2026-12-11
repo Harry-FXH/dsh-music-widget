@@ -89,6 +89,22 @@ $prev = New-FloatButton '⏮' 112 30
 $play = New-FloatButton '▶' 148 34
 $next = New-FloatButton '⏭' 188 30
 
+$lyricToggle = New-Object System.Windows.Forms.Button
+$lyricToggle.Text = '词'
+$lyricToggle.Location = New-Object System.Drawing.Point(276, 86)
+$lyricToggle.Size = New-Object System.Drawing.Size(24, 22)
+$lyricToggle.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$lyricToggle.FlatAppearance.BorderSize = 0
+$lyricToggle.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9, [System.Drawing.FontStyle]::Bold)
+$lyricToggle.TabStop = $false
+$lyricToggle.Cursor = [System.Windows.Forms.Cursors]::Hand
+$lyricToggle.Visible = $false
+$form.Controls.Add($lyricToggle)
+$lyricToggle.Add_Click({
+  $script:lyricsEnabled = -not $script:lyricsEnabled
+  Update-LyricsPanel
+})
+
 $badge = New-Object System.Windows.Forms.Label
 $badge.Location = New-Object System.Drawing.Point(330, 86)
 $badge.Size = New-Object System.Drawing.Size(56, 22)
@@ -353,6 +369,36 @@ function Add-Marquee($label, $clip, [string]$mode) {
   return $item
 }
 
+$script:lyricsEnabled = $true
+$script:hasLyrics = $false
+$script:isPanel = $false
+$script:lyricAlign = 'center'
+
+function Get-LyricLeft($item) {
+  $textWidth = [System.Windows.Forms.TextRenderer]::MeasureText($item.Label.Text, $item.Label.Font).Width
+  $labelWidth = [Math]::Max($item.Label.Width, $textWidth)
+  $free = $item.Clip.Width - $labelWidth
+  if ($free -le 0) { return 0 }
+  switch ($script:lyricAlign) {
+    'left' { return 0 }
+    'right' { return [int]$free }
+    default { return [int]($free / 2) }
+  }
+}
+
+function Align-LyricLabels {
+  foreach ($m in @($script:lyricMarquee, $script:transMarquee)) {
+    if ($null -eq $m) { continue }
+    $textWidth = [System.Windows.Forms.TextRenderer]::MeasureText($m.Label.Text, $m.Label.Font).Width
+    $labelWidth = [Math]::Max($m.Label.Width, $textWidth)
+    if ($labelWidth -le $m.Clip.Width) {
+      $m.Label.Left = Get-LyricLeft $m
+    } else {
+      $m.Label.Left = -$m.Offset
+    }
+  }
+}
+
 function Set-MarqueeText($item, [string]$text) {
   if ($null -eq $item) { return }
   if ($item.Label.Text -eq $text) { return }
@@ -360,7 +406,13 @@ function Set-MarqueeText($item, [string]$text) {
   $item.Offset = 0
   $item.Phase = 'pause'
   $item.Ticks = 0
-  $item.Label.Left = 0
+  $textWidth = [System.Windows.Forms.TextRenderer]::MeasureText($text, $item.Label.Font).Width
+  $labelWidth = [Math]::Max($item.Label.Width, $textWidth)
+  if ($item.Mode -eq 'once' -and $labelWidth -le $item.Clip.Width) {
+    $item.Label.Left = Get-LyricLeft $item
+  } else {
+    $item.Label.Left = 0
+  }
 }
 
 function Set-LyricsVisible([bool]$visible) {
@@ -369,6 +421,23 @@ function Set-LyricsVisible([bool]$visible) {
   $lyricsPanel.Visible = $visible
   $height = if ($visible) { 372 } else { 264 }
   $form.ClientSize = New-Object System.Drawing.Size(400, $height)
+}
+
+function Update-LyricsPanel {
+  $lyricToggle.Visible = $script:isPanel
+  if ($script:isPanel) {
+    $lyricToggle.BackColor = if ($script:lyricsEnabled) {
+      [System.Drawing.Color]::FromArgb(64, 112, 214)
+    } else {
+      [System.Drawing.Color]::FromArgb(238, 240, 246)
+    }
+    $lyricToggle.ForeColor = if ($script:lyricsEnabled) {
+      [System.Drawing.Color]::White
+    } else {
+      [System.Drawing.Color]::FromArgb(30, 34, 44)
+    }
+  }
+  Set-LyricsVisible ($script:isPanel -and $script:lyricsEnabled -and $script:hasLyrics)
 }
 
 $script:pendingCommands = New-Object System.Collections.ArrayList
@@ -446,9 +515,11 @@ function Refresh-Float {
     }
     $script:state = $res.state
     if (-not $state -or -not $state.hasSession) {
+      $script:isPanel = $false
+      $script:hasLyrics = $false
       Set-MarqueeText $script:titleMarquee 'DSH Music'
       Set-MarqueeText $script:artistMarquee '未在播放'
-      Set-LyricsVisible $false
+      Update-LyricsPanel
       $badge.Text = ''
       $speaker.Text = '🔊'
       $speaker.ForeColor = [System.Drawing.Color]::White
@@ -456,6 +527,14 @@ function Refresh-Float {
       $cover.Image = $null
       $chorus.Visible = $false
       return
+    }
+    $script:isPanel = $state.source -eq 'panel'
+    if ($state.PSObject.Properties['lyricAlign']) {
+      $incomingAlign = [string]$state.lyricAlign
+      if ($incomingAlign -in @('left', 'center', 'right') -and $script:lyricAlign -ne $incomingAlign) {
+        $script:lyricAlign = $incomingAlign
+        Align-LyricLabels
+      }
     }
     Set-MarqueeText $script:titleMarquee ([string]$state.title)
     Set-MarqueeText $script:artistMarquee ([string]$state.artist)
@@ -492,7 +571,9 @@ function Refresh-Float {
       $script:lyricOffset = [Math]::Max(-2000, [Math]::Min(2000, $incomingOffset))
       if (-not $calBox.Focused) { $calBox.Text = [string]$script:lyricOffset }
     }
-    Set-LyricsVisible $hasLyrics
+    $script:hasLyrics = $hasLyrics
+    Update-LyricsPanel
+    Align-LyricLabels
     if (-not $script:volDragging) {
       $vol.Value = [Math]::Max(0, [Math]::Min(100, [int]([double]$state.volume * 100)))
       $volValue.Text = [string]$vol.Value
@@ -526,7 +607,7 @@ $marqueeTimer.Add_Tick({
     if ($max -le 0) {
       $m.Offset = 0
       if ($m.Mode -eq 'once') {
-        $m.Label.Left = [int](($m.Clip.Width - $labelWidth) / 2)
+        $m.Label.Left = Get-LyricLeft $m
       } else {
         $m.Label.Left = 0
       }
