@@ -23,7 +23,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const PAGE = join(HERE, 'float.html')
 const WINDOW_EXE = join(HERE, 'float-window.exe')
 const TOKEN = randomBytes(18).toString('hex')
-const ACTIONS = new Set(['prev', 'next', 'toggle', 'seek', 'volume', 'mute'])
+const ACTIONS = new Set(['prev', 'next', 'toggle', 'seek', 'volume', 'mute', 'lyric-offset'])
 const MAX_BODY = 65536
 
 function dataDir() {

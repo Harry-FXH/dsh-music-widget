@@ -215,7 +215,7 @@ $form.Controls.Add($chorus)
 
 $lyricsPanel = New-Object System.Windows.Forms.Panel
 $lyricsPanel.Location = New-Object System.Drawing.Point(0, 264)
-$lyricsPanel.Size = New-Object System.Drawing.Size(400, 86)
+$lyricsPanel.Size = New-Object System.Drawing.Size(400, 108)
 $lyricsPanel.BackColor = $form.BackColor
 $lyricsPanel.Visible = $false
 $form.Controls.Add($lyricsPanel)
@@ -251,6 +251,79 @@ $transText.AutoSize = $true
 $transText.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
 $transText.ForeColor = [System.Drawing.Color]::FromArgb(170, 176, 194)
 $transClip.Controls.Add($transText)
+
+$calRow = New-Object System.Windows.Forms.Panel
+$calRow.Location = New-Object System.Drawing.Point(16, 75)
+$calRow.Size = New-Object System.Drawing.Size(368, 24)
+$calRow.BackColor = $form.BackColor
+$lyricsPanel.Controls.Add($calRow)
+
+$script:lyricOffset = 500
+$script:offsetDirtyUntil = [DateTime]::MinValue
+$calDeltas = @(-250, -100, -25, -5, 5, 25, 100, 250)
+$calIndex = 0
+foreach ($delta in @(-250, -100, -25, -5)) {
+  $button = New-Object System.Windows.Forms.Button
+  $button.Location = New-Object System.Drawing.Point(($calIndex * 41), 0)
+  $button.Size = New-Object System.Drawing.Size(38, 24)
+  $button.Text = [string]$delta
+  $button.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+  $button.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(58, 64, 78)
+  $button.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(42, 46, 57)
+  $button.BackColor = [System.Drawing.Color]::FromArgb(30, 34, 43)
+  $button.ForeColor = [System.Drawing.Color]::White
+  $button.Font = New-Object System.Drawing.Font('Segoe UI', 7.5)
+  $button.TabStop = $false
+  $button.Cursor = [System.Windows.Forms.Cursors]::Hand
+  $button.Add_Click({ Apply-LyricOffset ((Get-CalibrationBase) + $delta) }.GetNewClosure())
+  $calRow.Controls.Add($button)
+  $calIndex++
+}
+
+$calBox = New-Object System.Windows.Forms.TextBox
+$calBox.Location = New-Object System.Drawing.Point(164, 0)
+$calBox.Size = New-Object System.Drawing.Size(38, 24)
+$calBox.Text = '500'
+$calBox.TextAlign = [System.Windows.Forms.HorizontalAlignment]::Center
+$calBox.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
+$calBox.BackColor = [System.Drawing.Color]::FromArgb(36, 54, 82)
+$calBox.ForeColor = [System.Drawing.Color]::White
+$calBox.Font = New-Object System.Drawing.Font('Segoe UI', 8, [System.Drawing.FontStyle]::Bold)
+$calBox.TabStop = $false
+$calBox.Add_KeyDown({
+  param($sender, $e)
+  if ($e.KeyCode -eq [System.Windows.Forms.Keys]::Enter) {
+    $e.SuppressKeyPress = $true
+    $value = 0
+    if ([int]::TryParse($calBox.Text, [ref]$value)) { Apply-LyricOffset $value }
+    $form.ActiveControl = $null
+  }
+})
+$calBox.Add_LostFocus({
+  $value = 0
+  if ([int]::TryParse($calBox.Text, [ref]$value)) { Apply-LyricOffset $value }
+  else { $calBox.Text = [string]$script:lyricOffset }
+})
+$calRow.Controls.Add($calBox)
+$calIndex++
+
+foreach ($delta in @(5, 25, 100, 250)) {
+  $button = New-Object System.Windows.Forms.Button
+  $button.Location = New-Object System.Drawing.Point(($calIndex * 41), 0)
+  $button.Size = New-Object System.Drawing.Size(38, 24)
+  $button.Text = ('+{0}' -f $delta)
+  $button.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+  $button.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(58, 64, 78)
+  $button.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(42, 46, 57)
+  $button.BackColor = [System.Drawing.Color]::FromArgb(30, 34, 43)
+  $button.ForeColor = [System.Drawing.Color]::White
+  $button.Font = New-Object System.Drawing.Font('Segoe UI', 7.5)
+  $button.TabStop = $false
+  $button.Cursor = [System.Windows.Forms.Cursors]::Hand
+  $button.Add_Click({ Apply-LyricOffset ((Get-CalibrationBase) + $delta) }.GetNewClosure())
+  $calRow.Controls.Add($button)
+  $calIndex++
+}
 
 $state = $null
 $lastCover = ''
@@ -294,7 +367,7 @@ function Set-LyricsVisible([bool]$visible) {
   if ($script:lyricsOpen -eq $visible) { return }
   $script:lyricsOpen = $visible
   $lyricsPanel.Visible = $visible
-  $height = if ($visible) { 350 } else { 264 }
+  $height = if ($visible) { 372 } else { 264 }
   $form.ClientSize = New-Object System.Drawing.Size(400, $height)
 }
 
@@ -327,6 +400,22 @@ $spinTimer.Add_Tick({
     $spinTimer.Stop()
   }
 })
+
+function Get-CalibrationBase() {
+  $parsed = 0
+  if ([int]::TryParse($calBox.Text, [ref]$parsed)) {
+    return [Math]::Max(-2000, [Math]::Min(2000, $parsed))
+  }
+  return $script:lyricOffset
+}
+
+function Apply-LyricOffset([int]$value) {
+  $value = [Math]::Max(-2000, [Math]::Min(2000, $value))
+  $script:lyricOffset = $value
+  $script:offsetDirtyUntil = [DateTime]::UtcNow.AddSeconds(1.2)
+  if (-not $calBox.Focused) { $calBox.Text = [string]$value }
+  Invoke-FloatCommand 'lyric-offset' $value
+}
 
 function Invoke-FloatCommand([string]$action, $value = $null) {
   try {
@@ -392,11 +481,18 @@ function Refresh-Float {
     }
     $lyricLine = ''
     $lyricTranslation = ''
+    $hasLyrics = $false
     if ($state.PSObject.Properties['lyricText']) { $lyricLine = [string]$state.lyricText }
     if ($state.PSObject.Properties['lyricTranslation']) { $lyricTranslation = [string]$state.lyricTranslation }
+    if ($state.PSObject.Properties['hasLyrics']) { $hasLyrics = [bool]$state.hasLyrics }
     Set-MarqueeText $script:lyricMarquee $lyricLine
     Set-MarqueeText $script:transMarquee $lyricTranslation
-    Set-LyricsVisible ($lyricLine -ne '')
+    if ($state.PSObject.Properties['lyricOffset'] -and [DateTime]::UtcNow -gt $script:offsetDirtyUntil) {
+      $incomingOffset = [int]$state.lyricOffset
+      $script:lyricOffset = [Math]::Max(-2000, [Math]::Min(2000, $incomingOffset))
+      if (-not $calBox.Focused) { $calBox.Text = [string]$script:lyricOffset }
+    }
+    Set-LyricsVisible $hasLyrics
     if (-not $script:volDragging) {
       $vol.Value = [Math]::Max(0, [Math]::Min(100, [int]([double]$state.volume * 100)))
       $volValue.Text = [string]$vol.Value
@@ -464,7 +560,7 @@ $marqueeTimer.Add_Tick({
 $marqueeTimer.Start()
 
 $timer = New-Object System.Windows.Forms.Timer
-$timer.Interval = 800
+$timer.Interval = 100
 $timer.Add_Tick({ Refresh-Float })
 $timer.Start()
 

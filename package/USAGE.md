@@ -1,12 +1,12 @@
 # DSH Music Widget 使用说明
 
-版本：**1.8.25**
+版本：**1.8.34**
 
 一个停靠在 DeepSeek Harness 侧边栏底部的透明音乐控件，可控制系统媒体会话或 `dsh-music-panel` 播放器。
 
 ## 安装
 
-1. 下载并解压 `dsh-music-widget-1.8.25.zip`。
+1. 下载并解压 `dsh-music-widget-1.8.34.zip`。
 2. 双击 `install.cmd`。
 3. 完全退出并重新启动 DSH。
 4. 侧边栏底部出现控件即安装完成。

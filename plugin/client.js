@@ -1,4 +1,4 @@
-window.__ModuleLoader__.load({
+﻿window.__ModuleLoader__.load({
   id: '@local/dsh-music-widget',
   factory(require) {
     const React = require('react')
@@ -16,8 +16,26 @@ window.__ModuleLoader__.load({
     const PANEL_PLAYER_KEY = '__dshMusicPlayer'
     const PANEL_POLL_MS = 320
     const EDGE = 8
-    const VERSION = '1.8.14'
+    const VERSION = '1.8.34'
     const FEEDBACK_URL = 'https://github.com/Harry-FXH/dsh-music-widget/issues/new'
+
+    function greatestCommonDivisor(a, b) {
+      let x = Math.abs(Math.round(a))
+      let y = Math.abs(Math.round(b))
+      while (y !== 0) {
+        const next = x % y
+        x = y
+        y = next
+      }
+      return x
+    }
+
+    function lyricPollInterval(offsetMs) {
+      const offset = Number(offsetMs)
+      const base = greatestCommonDivisor(500, Number.isFinite(offset) ? offset : 0)
+      // 500ms 与歌词偏移的最大公因数；下限 25ms，避免 5ms 档位把渲染和本地同步打满。
+      return Math.max(25, Math.min(500, base || 500))
+    }
 
     const dictionaries = {
       zh: {
@@ -74,6 +92,8 @@ window.__ModuleLoader__.load({
         timeDefault: '时间后项默认',
         timeTotal: '显示总时长',
         timeRemaining: '显示剩余时间',
+        lyricCalibration: '悬浮窗歌词校准',
+        lyricCalibrationHint: '点击按钮在当前值基础上增减，单位毫秒；正值提前，负值延后',
         localApp: '本地应用',
         localAppHint: '填写 exe 完整路径，输入后自动保存',
         localAppPlaceholder: 'D:\\KGMusic\\KuGou.exe',
@@ -159,6 +179,8 @@ window.__ModuleLoader__.load({
         timeDefault: 'Trailing time shows',
         timeTotal: 'Total duration',
         timeRemaining: 'Remaining time',
+        lyricCalibration: 'Floating lyrics calibration',
+        lyricCalibrationHint: 'Adjusts the current value; positive advances, negative delays (ms)',
         localApp: 'Local app',
         localAppHint: 'Full path to an exe; saved as you type',
         localAppPlaceholder: 'D:\\KGMusic\\KuGou.exe',
@@ -507,6 +529,46 @@ window.__ModuleLoader__.load({
         cursor: pointer;
       }
       .mw-settings-select option { background: #191c25; color: #fff; }
+      .mw-cal-row {
+        display: grid;
+        grid-template-columns: repeat(9, minmax(0, 1fr));
+        align-items: center;
+        gap: 3px;
+        width: 100%;
+      }
+      .mw-cal-btn {
+        min-width: 0;
+        height: 24px;
+        margin: 0;
+        padding: 0 1px;
+        border: 1px solid rgba(255, 255, 255, 0.13);
+        border-radius: 5px;
+        background: rgba(255, 255, 255, 0.06);
+        color: rgba(255, 255, 255, 0.82);
+        font: 700 9px/1 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+      }
+      .mw-cal-btn:hover { background: rgba(255, 255, 255, 0.13); }
+      .mw-cal-current {
+        min-width: 0;
+        width: 100%;
+        height: 24px;
+        margin: 0;
+        padding: 0 1px;
+        border: 1px solid rgba(120, 170, 255, 0.7);
+        border-radius: 5px;
+        background: rgba(65, 118, 230, 0.35);
+        color: #fff;
+        font: 800 9px/1 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+        font-variant-numeric: tabular-nums;
+        text-align: center;
+        outline: none;
+        appearance: textfield;
+        -moz-appearance: textfield;
+      }
+      .mw-cal-current::-webkit-outer-spin-button,
+      .mw-cal-current::-webkit-inner-spin-button { margin: 0; -webkit-appearance: none; }
       .mw-settings-divider { height: 1px; margin: 7px 0; background: rgba(255, 255, 255, 0.1); }
       .mw-settings-action {
         display: inline-flex;
@@ -529,6 +591,11 @@ window.__ModuleLoader__.load({
         border-color: transparent;
         background: var(--dsw-alias-state-business-primary, #4176e6);
         color: #fff;
+      }
+      .mw-settings-stack.mw-calibration {
+        margin-top: 2px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
       }
       .mw-settings-stack {
         display: flex;
@@ -950,6 +1017,7 @@ window.__ModuleLoader__.load({
       startupPage: 'none',
       timeMode: 'total',
       hideTips: false,
+      lyricOffset: 500,
       localAppPath: '',
     }
 
@@ -963,6 +1031,10 @@ window.__ModuleLoader__.load({
           startupPage: value?.startupPage === 'home' || value?.startupPage === 'lyrics' ? value.startupPage : 'none',
           timeMode: value?.timeMode === 'remaining' ? 'remaining' : 'total',
           hideTips: value?.hideTips === true,
+          lyricOffset: (() => {
+            const offset = Number(value?.lyricOffset)
+            return Number.isFinite(offset) ? Math.max(-2000, Math.min(2000, Math.round(offset))) : 500
+          })(),
           localAppPath: typeof value?.localAppPath === 'string' ? value.localAppPath.slice(0, 1024) : '',
         }
       } catch {
@@ -1197,9 +1269,9 @@ window.__ModuleLoader__.load({
         const line = lyrics[index]
         if (at < line.t) continue
         if (line.end > line.t && at >= line.end) break
-        return { text: line.text, translation: line.translation }
+        return { text: line.text, translation: line.translation, hasLyrics: lyrics.length > 0 }
       }
-      return { text: '', translation: '' }
+      return { text: '', translation: '', hasLyrics: lyrics.length > 0 }
     }
 
     function useTranslation(ctx) {
@@ -1290,7 +1362,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function useMusicState() {
+    function useMusicState(pollMs = PANEL_POLL_MS) {
       const [payload, setPayload] = React.useState(null)
       const [panel, setPanel] = React.useState(null)
       const [mode, setModeState] = React.useState(() => readModePreference())
@@ -1366,7 +1438,7 @@ window.__ModuleLoader__.load({
             if (next === null) return previous === null ? previous : null
             return next
           })
-          timer = setTimeout(sample, document.visibilityState === 'hidden' ? 1000 : PANEL_POLL_MS)
+          timer = setTimeout(sample, document.visibilityState === 'hidden' ? Math.max(1000, pollMs) : pollMs)
         }
 
         const wake = () => {
@@ -1382,7 +1454,7 @@ window.__ModuleLoader__.load({
           clearTimeout(timer)
           document.removeEventListener('visibilitychange', wake)
         }
-      }, [])
+      }, [pollMs])
 
       const commandPanel = (action, value) => {
         const engine = window[PANEL_PLAYER_KEY]
@@ -1545,7 +1617,7 @@ window.__ModuleLoader__.load({
 
     function SettingsPanel({ t, config, onChange, anchor, onClose, floatOpen, onToggleFloat, onShowGuide, onLaunch, onPick, picking, launchStatus }) {
       const [showAbout, setShowAbout] = React.useState(false)
-      const width = 264
+      const width = 340
       const left = Math.min(
         Math.max(8, anchor.right - width),
         Math.max(8, window.innerWidth - width - 8),
@@ -1621,7 +1693,6 @@ window.__ModuleLoader__.load({
             h('option', { value: 'remaining' }, t('timeRemaining')),
           ),
         ),
-        h('div', { className: 'mw-settings-divider' }),
         h('div', { className: 'mw-settings-stack' },
           h('span', { className: 'mw-settings-label' }, t('localApp')),
           h('span', { className: 'mw-settings-hint' }, t('localAppHint')),
@@ -1657,6 +1728,38 @@ window.__ModuleLoader__.load({
             className: `mw-settings-action${floatOpen ? '' : ' is-primary'}`,
             onClick: onToggleFloat,
           }, floatOpen ? t('closeFloating') : t('floatingWindow')),
+        ),
+        h('div', { className: 'mw-settings-stack mw-calibration' },
+          h('span', { className: 'mw-settings-label' }, t('lyricCalibration')),
+          h('span', { className: 'mw-settings-hint' }, t('lyricCalibrationHint')),
+          h('div', { className: 'mw-cal-row' },
+            [-250, -100, -25, -5].map((value) => h('button', {
+              key: value,
+              type: 'button',
+              className: 'mw-cal-btn',
+              onClick: () => onChange({ lyricOffset: Math.max(-2000, Math.min(2000, config.lyricOffset + value)) }),
+            }, String(value))),
+            h('input', {
+              className: 'mw-cal-current',
+              type: 'number',
+              min: -2000,
+              max: 2000,
+              step: 1,
+              value: config.lyricOffset,
+              'aria-label': t('lyricCalibration'),
+              onChange: (event) => {
+                const next = event.target.valueAsNumber
+                if (!Number.isFinite(next)) return
+                onChange({ lyricOffset: Math.max(-2000, Math.min(2000, Math.round(next))) })
+              },
+            }),
+            [5, 25, 100, 250].map((value) => h('button', {
+              key: value,
+              type: 'button',
+              className: 'mw-cal-btn',
+              onClick: () => onChange({ lyricOffset: Math.max(-2000, Math.min(2000, config.lyricOffset + value)) }),
+            }, `+${value}`)),
+          ),
         ),
         h('div', { className: 'mw-settings-divider' }),
         h('div', { className: 'mw-settings-row' },
@@ -1740,7 +1843,11 @@ window.__ModuleLoader__.load({
 
     function MusicWidget({ ctx, docked = false, floatMode = false, onCloseFloat = null }) {
       const t = useTranslation(ctx)
-      const music = useMusicState()
+      const [config, setConfig] = React.useState(() => readConfig())
+      const configRef = React.useRef(config)
+      configRef.current = config
+      const lyricPollMs = lyricPollInterval(config.lyricOffset)
+      const music = useMusicState(lyricPollMs)
       const musicRef = React.useRef(music)
       musicRef.current = music
       const state = music.state
@@ -1758,12 +1865,18 @@ window.__ModuleLoader__.load({
       )
       const chorusStartRef = React.useRef(chorusStart)
       chorusStartRef.current = chorusStart
+      const [clock, setClock] = React.useState(() => Date.now())
+      const lyricPosition = (() => {
+        const base = Number(state?.position) || 0
+        if (!playing || music.stale || !Number.isFinite(Number(state?.updatedAt))) return base
+        return base + Math.max(0, (clock - Number(state.updatedAt)) / 1000)
+      })()
       const lyrics = useCurrentLyrics(
         music.source,
         state?.onlineProvider || '',
         state?.onlineId || '',
         state?.trackPath || '',
-        state?.position || 0,
+        lyricPosition + (Number(config.lyricOffset) || 0) / 1000,
       )
       const lyricsRef = React.useRef(lyrics)
       lyricsRef.current = lyrics
@@ -1778,7 +1891,6 @@ window.__ModuleLoader__.load({
       const offline = state === null && !music.starting
       const connecting = state === null && music.starting
 
-      const [config, setConfig] = React.useState(() => readConfig())
       hideHoverTips = config.hideTips === true
 
       React.useEffect(() => {
@@ -1798,7 +1910,6 @@ window.__ModuleLoader__.load({
       const [muteDraft, setMuteDraft] = React.useState(null)
       const [volumeTarget, setVolumeTarget] = React.useState(null)
       const [seekDraft, setSeekDraft] = React.useState(null)
-      const [clock, setClock] = React.useState(() => Date.now())
       const [notice, setNotice] = React.useState('')
       const [showRemaining, setShowRemaining] = React.useState(() => readConfig().timeMode === 'remaining')
       const [seekStep, setSeekStep] = React.useState(10)
@@ -1879,6 +1990,7 @@ window.__ModuleLoader__.load({
       const lyricsTimerRef = React.useRef(null)
       const settingsButtonRef = React.useRef(null)
       const floatRef = React.useRef(null)
+      const floatPushRef = React.useRef(null)
       const startupAppliedRef = React.useRef(false)
 
       React.useEffect(() => {
@@ -1993,8 +2105,10 @@ window.__ModuleLoader__.load({
               coverUrl: state.coverUrl || '',
               source: m.source,
               chorusStart: chorusStartRef.current,
+              lyricOffset: Number(configRef.current.lyricOffset) || 0,
               lyricText: lyricsRef.current.text || '',
               lyricTranslation: lyricsRef.current.translation || '',
+              hasLyrics: lyricsRef.current.hasLyrics === true,
             }),
           }).catch(() => { })
         }
@@ -2006,6 +2120,19 @@ window.__ModuleLoader__.load({
             for (const item of payload?.commands || []) {
               const relay = relayRef.current
               if (!alive || !relay) continue
+              if (item.action === 'lyric-offset') {
+                const next = Number(item.value)
+                if (Number.isFinite(next)) {
+                  setConfig((previous) => {
+                    const value = Math.max(-2000, Math.min(2000, Math.round(next)))
+                    if (previous.lyricOffset === value) return previous
+                    const updated = { ...previous, lyricOffset: value }
+                    saveConfig(updated)
+                    return updated
+                  })
+                }
+                continue
+              }
               const target = item.action === 'volume' || item.action === 'mute'
                 ? relay.activeVolumeTarget
                 : relay.source
@@ -2013,15 +2140,27 @@ window.__ModuleLoader__.load({
             }
           } catch { }
         }
-        const syncTimer = setInterval(push, 700)
+        floatPushRef.current = push
+        const syncTimer = setInterval(push, lyricPollMs)
         const commandTimer = setInterval(poll, 420)
         push()
         return () => {
           alive = false
+          floatPushRef.current = null
           clearInterval(syncTimer)
           clearInterval(commandTimer)
         }
-      }, [floatMode])
+      }, [floatMode, lyricPollMs])
+
+      React.useEffect(() => {
+        if (floatMode) return undefined
+        // 歌词行切换不等待 500ms 轮询：客户端位置已按 updatedAt 插值到 100ms，
+        // 行一变就立刻把最新状态推给原生悬浮窗，避免快歌在两拍之间被吞掉。
+        const timer = setTimeout(() => {
+          if (floatPushRef.current !== null) floatPushRef.current()
+        }, 30)
+        return () => clearTimeout(timer)
+      }, [floatMode, lyrics.text, lyrics.translation, lyrics.hasLyrics])
 
       const beginDrag = (event) => {
         if (docked || event.button !== 0) return
