@@ -89,18 +89,38 @@ $prev = New-FloatButton '⏮' 112 30
 $play = New-FloatButton '▶' 148 34
 $next = New-FloatButton '⏭' 188 30
 
-$lyricToggle = New-Object System.Windows.Forms.Button
-$lyricToggle.Text = '词'
+$script:lyricFont = New-Object System.Drawing.Font('Microsoft YaHei UI', 9, [System.Drawing.FontStyle]::Bold)
+$lyricToggle = New-Object System.Windows.Forms.Panel
 $lyricToggle.Location = New-Object System.Drawing.Point(276, 86)
 $lyricToggle.Size = New-Object System.Drawing.Size(24, 22)
-$lyricToggle.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
-$lyricToggle.FlatAppearance.BorderSize = 0
-$lyricToggle.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9, [System.Drawing.FontStyle]::Bold)
-$lyricToggle.TabStop = $false
-$lyricToggle.Cursor = [System.Windows.Forms.Cursors]::Hand
 $lyricToggle.Visible = $false
+$lyricToggle.Cursor = [System.Windows.Forms.Cursors]::Hand
 $form.Controls.Add($lyricToggle)
+$lyricToggle.Add_Paint({
+  param($sender, $e)
+  $g = $e.Graphics
+  $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+  $w = $sender.ClientSize.Width
+  $h = $sender.ClientSize.Height
+  $textColor = if ($script:hasLyrics) {
+    [System.Drawing.Color]::White
+  } else {
+    [System.Drawing.Color]::FromArgb(124, 128, 142)
+  }
+  $flags = [System.Windows.Forms.TextFormatFlags]::HorizontalCenter -bor [System.Windows.Forms.TextFormatFlags]::VerticalCenter
+  [System.Windows.Forms.TextRenderer]::DrawText($g, '词', $script:lyricFont, (New-Object System.Drawing.Rectangle(0, 0, $w, $h)), $textColor, $flags)
+  if (-not $script:hasLyrics) {
+    $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(124, 128, 142), 1.4)
+    $g.DrawLine($pen, 2, 2, ($w - 3), ($h - 3))
+    $pen.Dispose()
+  } elseif (-not $script:lyricsEnabled) {
+    $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(70, 78, 96), 1)
+    $g.DrawRectangle($pen, 0, 0, ($w - 1), ($h - 1))
+    $pen.Dispose()
+  }
+})
 $lyricToggle.Add_Click({
+  if (-not $script:hasLyrics) { return }
   $script:lyricsEnabled = -not $script:lyricsEnabled
   Update-LyricsPanel
 })
@@ -426,16 +446,17 @@ function Set-LyricsVisible([bool]$visible) {
 function Update-LyricsPanel {
   $lyricToggle.Visible = $script:isPanel
   if ($script:isPanel) {
-    $lyricToggle.BackColor = if ($script:lyricsEnabled) {
+    $lyricToggle.BackColor = if ($script:lyricsEnabled -and $script:hasLyrics) {
       [System.Drawing.Color]::FromArgb(64, 112, 214)
     } else {
-      [System.Drawing.Color]::FromArgb(238, 240, 246)
+      [System.Drawing.Color]::Black
     }
-    $lyricToggle.ForeColor = if ($script:lyricsEnabled) {
-      [System.Drawing.Color]::White
+    $lyricToggle.Cursor = if ($script:hasLyrics) {
+      [System.Windows.Forms.Cursors]::Hand
     } else {
-      [System.Drawing.Color]::FromArgb(30, 34, 44)
+      [System.Windows.Forms.Cursors]::No
     }
+    $lyricToggle.Invalidate()
   }
   Set-LyricsVisible ($script:isPanel -and $script:lyricsEnabled -and $script:hasLyrics)
 }
