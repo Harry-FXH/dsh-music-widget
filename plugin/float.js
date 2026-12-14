@@ -291,3 +291,4 @@ export function registerFloat(ctx) {
     },
   }, 'music-widget: float open')
 }
+
