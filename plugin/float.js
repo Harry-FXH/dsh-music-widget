@@ -41,8 +41,25 @@ function sendJson(res, status, value) {
   res.end(body)
 }
 
-function readBody(req, limit = MAX_BODY) {
+async function readBody(req, limit = MAX_BODY) {
+  // Harness builds may hand a route either a Node stream or an already-read
+  // payload; support both so a POST never dies on a missing stream API.
+  if (typeof req?.on !== 'function') {
+    if (typeof req?.text === 'function') {
+      const text = await req.text()
+      return typeof text === 'string' ? text : ''
+    }
+    if (typeof req?.body === 'string') return req.body
+    if (Buffer.isBuffer(req?.body)) return req.body.toString('utf8')
+    if (typeof req?.json === 'function') return JSON.stringify(await req.json())
+    return ''
+  }
   return new Promise((resolve, reject) => {
+    // A drained body never reaches 'end' again; treat it as empty instead of hanging.
+    if (req.readableEnded) {
+      resolve('')
+      return
+    }
     let size = 0
     const chunks = []
     req.on('data', (chunk) => {
@@ -59,14 +76,20 @@ function readBody(req, limit = MAX_BODY) {
   })
 }
 
-function authorize(ctx, req, res) {
-  const admission = ctx.connection.admit(req)
-  if ('rejection' in admission) {
-    res.writeHead(admission.rejection)
-    res.end('unauthorized')
-    return false
+function guard(handler) {
+  return async (req, res, peer) => {
+    try {
+      await handler(req, res, peer)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      try { process.emitWarning(`music-widget route failed: ${message}`) } catch { }
+      if (res.headersSent) { try { res.destroy() } catch { } return }
+      try {
+        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ ok: false, error: { code: 'music-widget/route-failed', message } }))
+      } catch { }
+    }
   }
-  return true
 }
 
 function tokenOk(url) {
@@ -107,9 +130,15 @@ export function registerFloat(ctx) {
   let floatProc = null
   const queue = []
 
-  ctx.effect(() => ctx.webServer.register({
+  const route = (spec, label) => ctx.effect(
+    () => ctx.webServer.register({ ...spec, handler: guard(spec.handler) }),
+    label,
+  )
+
+  route({
     kind: 'exact',
     path: '/music-widget/float',
+    auth: 'anonymous',
     handler: async (req, res) => {
       if (req.method !== 'GET') { res.writeHead(405); res.end(); return }
       const url = new URL(req.url || '/', 'http://localhost')
@@ -123,11 +152,12 @@ export function registerFloat(ctx) {
       })
       res.end(html)
     },
-  }), 'music-widget: float page')
+  }, 'music-widget: float page')
 
-  ctx.effect(() => ctx.webServer.register({
+  route({
     kind: 'exact',
     path: '/music-widget/float/state',
+    auth: 'anonymous',
     handler: async (req, res) => {
       if (req.method !== 'GET') { res.writeHead(405); res.end(); return }
       const url = new URL(req.url || '/', 'http://localhost')
@@ -139,14 +169,13 @@ export function registerFloat(ctx) {
         stale: latestAt === 0 || Date.now() - latestAt > 3000,
       })
     },
-  }), 'music-widget: float state')
+  }, 'music-widget: float state')
 
-  ctx.effect(() => ctx.webServer.register({
+  route({
     kind: 'exact',
     path: '/music-widget/float/sync',
     handler: async (req, res) => {
       if (req.method !== 'POST') { res.writeHead(405); res.end(); return }
-      if (!authorize(ctx, req, res)) return
       try {
         const body = JSON.parse(await readBody(req))
         if (!body || typeof body !== 'object') throw new Error('bad state')
@@ -162,22 +191,22 @@ export function registerFloat(ctx) {
         sendJson(res, 400, { ok: false, error: String(error && error.message || error) })
       }
     },
-  }), 'music-widget: float sync')
+  }, 'music-widget: float sync')
 
-  ctx.effect(() => ctx.webServer.register({
+  route({
     kind: 'exact',
     path: '/music-widget/float/commands',
     handler: async (req, res) => {
       if (req.method !== 'GET') { res.writeHead(405); res.end(); return }
-      if (!authorize(ctx, req, res)) return
       const items = queue.splice(0, queue.length)
       sendJson(res, 200, { ok: true, commands: items })
     },
-  }), 'music-widget: float command drain')
+  }, 'music-widget: float command drain')
 
-  ctx.effect(() => ctx.webServer.register({
+  route({
     kind: 'exact',
     path: '/music-widget/float/command',
+    auth: 'anonymous',
     handler: async (req, res) => {
       if (req.method !== 'POST') { res.writeHead(405); res.end(); return }
       const url = new URL(req.url || '/', 'http://localhost')
@@ -196,11 +225,12 @@ export function registerFloat(ctx) {
         sendJson(res, 400, { ok: false, error: String(error && error.message || error) })
       }
     },
-  }), 'music-widget: float command')
+  }, 'music-widget: float command')
 
-  ctx.effect(() => ctx.webServer.register({
+  route({
     kind: 'exact',
     path: '/music-widget/float/cover',
+    auth: 'anonymous',
     handler: async (req, res) => {
       if (req.method !== 'GET') { res.writeHead(405); res.end(); return }
       const url = new URL(req.url || '/', 'http://localhost')
@@ -212,41 +242,40 @@ export function registerFloat(ctx) {
       res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': size, 'cache-control': 'no-store' })
       createReadStream(file).pipe(res)
     },
-  }), 'music-widget: float cover')
+  }, 'music-widget: float cover')
 
   const closeFloat = () => {
     floatProc = null
     killFloat()
   }
 
-  ctx.effect(() => ctx.webServer.register({
+  route({
     kind: 'exact',
     path: '/music-widget/float/close',
-    handler: async (req, res) => {
+    auth: 'anonymous',
+    handler: async (req, res, peer) => {
       if (req.method !== 'POST') { res.writeHead(405); res.end(); return }
       const url = new URL(req.url || '/', 'http://localhost')
-      if (!tokenOk(url) && !authorize(ctx, req, res)) return
+      if (!tokenOk(url) && peer === undefined) { res.writeHead(403); res.end('forbidden'); return }
       closeFloat()
       sendJson(res, 200, { ok: true })
     },
-  }), 'music-widget: float close')
+  }, 'music-widget: float close')
 
-  ctx.effect(() => ctx.webServer.register({
+  route({
     kind: 'exact',
     path: '/music-widget/float/status',
     handler: async (req, res) => {
       if (req.method !== 'GET') { res.writeHead(405); res.end(); return }
-      if (!authorize(ctx, req, res)) return
       sendJson(res, 200, { ok: true, open: isFloatRunning() })
     },
-  }), 'music-widget: float status')
+  }, 'music-widget: float status')
 
-  ctx.effect(() => ctx.webServer.register({
+  route({
     kind: 'exact',
     path: '/music-widget/float/open',
     handler: async (req, res) => {
       if (req.method !== 'POST') { res.writeHead(405); res.end(); return }
-      if (!authorize(ctx, req, res)) return
       const host = req.headers.host || `127.0.0.1:${process.env.DSH_WEB_PORT || ''}`
       const url = `http://${host}/music-widget/float?token=${TOKEN}`
       try {
@@ -260,5 +289,5 @@ export function registerFloat(ctx) {
         sendJson(res, 500, { ok: false, error: String(error && error.message || error) })
       }
     },
-  }), 'music-widget: float open')
+  }, 'music-widget: float open')
 }

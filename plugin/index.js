@@ -44,19 +44,41 @@ function failure(code, message) {
   return { ok: false, error: { code, message } }
 }
 
-/** Reject requests that did not come from the authenticated Harness page. */
-function admit(ctx, req, res) {
-  const admission = ctx.connection.admit(req)
-  if ('rejection' in admission) {
-    res.writeHead(admission.rejection)
-    res.end(admission.rejection === 401 ? 'unauthorized' : 'forbidden')
-    return false
+function guard(handler) {
+  return async (req, res, peer) => {
+    try {
+      await handler(req, res, peer)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      try { process.emitWarning(`music-widget route failed: ${message}`) } catch { }
+      if (res.headersSent) { try { res.destroy() } catch { } return }
+      try {
+        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ ok: false, error: { code: 'music-widget/route-failed', message } }))
+      } catch { }
+    }
   }
-  return true
 }
 
-function readBody(req) {
+async function readBody(req) {
+  // Harness builds may hand a route either a Node stream or an already-read
+  // payload; support both so a POST never dies on a missing stream API.
+  if (typeof req?.on !== 'function') {
+    if (typeof req?.text === 'function') {
+      const text = await req.text()
+      return typeof text === 'string' ? text : ''
+    }
+    if (typeof req?.body === 'string') return req.body
+    if (Buffer.isBuffer(req?.body)) return req.body.toString('utf8')
+    if (typeof req?.json === 'function') return JSON.stringify(await req.json())
+    return ''
+  }
   return new Promise((resolve, reject) => {
+    // A drained body never reaches 'end' again; treat it as empty instead of hanging.
+    if (req.readableEnded) {
+      resolve('')
+      return
+    }
     let size = 0
     const chunks = []
     req.on('data', (chunk) => {
@@ -264,7 +286,12 @@ export function apply(ctx) {
     }
   }, 'music-widget: system media helper')
 
-  ctx.effect(() => ctx.webServer.register({
+  const route = (spec, label) => ctx.effect(
+    () => ctx.webServer.register({ ...spec, handler: guard(spec.handler) }),
+    label,
+  )
+
+  route({
     kind: 'exact',
     path: STATE_ROUTE,
     handler: async (req, res) => {
@@ -273,12 +300,11 @@ export function apply(ctx) {
         res.end('method not allowed')
         return
       }
-      if (!admit(ctx, req, res)) return
       sendJson(res, 200, snapshot())
     },
-  }), 'music-widget: state route')
+  }, 'music-widget: state route')
 
-  ctx.effect(() => ctx.webServer.register({
+  route({
     kind: 'exact',
     path: COVER_ROUTE,
     handler: async (req, res) => {
@@ -287,7 +313,6 @@ export function apply(ctx) {
         res.end('method not allowed')
         return
       }
-      if (!admit(ctx, req, res)) return
       let size = 0
       try {
         size = statSync(coverFile).size
@@ -309,9 +334,9 @@ export function apply(ctx) {
       })
       createReadStream(coverFile).pipe(res)
     },
-  }), 'music-widget: cover route')
+  }, 'music-widget: cover route')
 
-  ctx.effect(() => ctx.webServer.register({
+  route({
     kind: 'exact',
     path: PICK_APP_ROUTE,
     handler: async (req, res) => {
@@ -320,7 +345,6 @@ export function apply(ctx) {
         res.end('method not allowed')
         return
       }
-      if (!admit(ctx, req, res)) return
 
       const script = [
         'Add-Type -AssemblyName System.Windows.Forms',
@@ -350,9 +374,9 @@ export function apply(ctx) {
         sendJson(res, 200, { ok: true, path: selected || null })
       })
     },
-  }), 'music-widget: pick local app')
+  }, 'music-widget: pick local app')
 
-  ctx.effect(() => ctx.webServer.register({
+  route({
     kind: 'exact',
     path: LAUNCH_ROUTE,
     handler: async (req, res) => {
@@ -361,7 +385,6 @@ export function apply(ctx) {
         res.end('method not allowed')
         return
       }
-      if (!admit(ctx, req, res)) return
 
       let body
       try {
@@ -396,9 +419,9 @@ export function apply(ctx) {
         sendJson(res, 404, failure('music-widget/app-launch-failed', error instanceof Error ? error.message : String(error)))
       }
     },
-  }), 'music-widget: launch local app')
+  }, 'music-widget: launch local app')
 
-  ctx.effect(() => ctx.webServer.register({
+  route({
     kind: 'exact',
     path: COMMAND_ROUTE,
     handler: async (req, res) => {
@@ -407,7 +430,6 @@ export function apply(ctx) {
         res.end('method not allowed')
         return
       }
-      if (!admit(ctx, req, res)) return
 
       let body
       try {
@@ -447,5 +469,5 @@ export function apply(ctx) {
         sendJson(res, 503, failure('music-widget/offline', error instanceof Error ? error.message : String(error)))
       }
     },
-  }), 'music-widget: command route')
+  }, 'music-widget: command route')
 }
