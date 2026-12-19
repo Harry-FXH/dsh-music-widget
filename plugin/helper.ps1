@@ -147,6 +147,10 @@ public static class AudioEndpoint
 
 $managerType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
 $script:manager = $null
+$script:managerAt = [DateTime]::MinValue
+$script:managerRefreshMs = 4000
+$script:endPinnedSince = $null
+$script:endPinnedKey = ''
 $script:lastTrackKey = ''
 $script:coverVersion = ''
 $script:coverMime = ''
@@ -159,9 +163,24 @@ $coverTemp = Join-Path $DataDir 'cover.tmp'
 Remove-Item -LiteralPath $commandFile -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $coverTemp -Force -ErrorAction SilentlyContinue
 
-function Get-Manager {
+function Get-Manager([bool]$Force = $false) {
+  # A long-lived session-manager proxy can keep returning cached session
+  # objects under load, so the widget freezes on an old track. Re-request it
+  # periodically (and immediately when a track looks pinned at its end).
+  $expired = $false
   if ($null -eq $script:manager) {
-    $script:manager = Await ($managerType::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+    $expired = $true
+  } elseif (([DateTime]::UtcNow - $script:managerAt).TotalMilliseconds -gt $script:managerRefreshMs) {
+    $expired = $true
+  }
+  if ($Force -or $expired) {
+    try {
+      $fresh = Await ($managerType::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+      if ($null -ne $fresh) { $script:manager = $fresh }
+    } catch {
+      # Keep the previous manager until the next attempt.
+    }
+    $script:managerAt = [DateTime]::UtcNow
   }
   return $script:manager
 }
@@ -170,17 +189,32 @@ function Get-ActiveSession {
   $manager = Get-Manager
   if ($null -eq $manager) { return $null }
 
-  $current = $null
-  try { $current = $manager.GetCurrentSession() } catch { }
-  if ($null -ne $current) { return $current }
-
   $sessions = @($manager.GetSessions())
+  $best = $null
+  $bestPlaying = $false
+  $bestUpdated = [DateTime]::MinValue
   foreach ($session in $sessions) {
+    $isPlaying = $false
+    $updated = [DateTime]::MinValue
     try {
-      if ($session.GetPlaybackInfo().PlaybackStatus.ToString() -eq 'Playing') { return $session }
+      $isPlaying = $session.GetPlaybackInfo().PlaybackStatus.ToString() -eq 'Playing'
     } catch { }
+    try {
+      $updated = [DateTime]$session.GetTimelineProperties().LastUpdatedTime
+    } catch { }
+    if ($isPlaying) {
+      if (-not $bestPlaying -or $updated -gt $bestUpdated) {
+        $best = $session
+        $bestPlaying = $true
+        $bestUpdated = $updated
+      }
+    } elseif (-not $bestPlaying -and ($null -eq $best -or $updated -gt $bestUpdated)) {
+      $best = $session
+      $bestUpdated = $updated
+    }
   }
-  if ($sessions.Count -gt 0) { return $sessions[0] }
+  if ($null -ne $best) { return $best }
+  try { return $manager.GetCurrentSession() } catch { }
   return $null
 }
 
@@ -317,6 +351,21 @@ function Get-State {
   if ($duration -gt 0) { $position = [Math]::Min($position, $duration) }
 
   $trackKey = $appName + '|' + $title + '|' + $artist + '|' + $album
+  if ($playing -and $duration -gt 0 -and $position -ge ($duration - 0.15)) {
+    if ($script:endPinnedKey -ne $trackKey) {
+      $script:endPinnedKey = $trackKey
+      $script:endPinnedSince = [DateTime]::UtcNow
+    } elseif ($null -ne $script:endPinnedSince -and ([DateTime]::UtcNow - $script:endPinnedSince).TotalMilliseconds -gt 1500) {
+      # The session still claims to play but sits pinned at the end of the
+      # track: its proxy is stale. Drop it so the next poll gets a fresh one.
+      Get-Manager $true | Out-Null
+      $script:endPinnedSince = $null
+      $script:endPinnedKey = ''
+    }
+  } else {
+    $script:endPinnedSince = $null
+    $script:endPinnedKey = ''
+  }
   Update-Cover $properties $trackKey
 
   $controls = $playback.Controls

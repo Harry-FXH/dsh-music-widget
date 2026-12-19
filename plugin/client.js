@@ -1,4 +1,4 @@
-﻿window.__ModuleLoader__.load({
+window.__ModuleLoader__.load({
   id: '@local/dsh-music-widget',
   factory(require) {
     const React = require('react')
@@ -16,7 +16,7 @@
     const PANEL_PLAYER_KEY = '__dshMusicPlayer'
     const PANEL_POLL_MS = 320
     const EDGE = 8
-    const VERSION = '1.8.37'
+    const VERSION = '1.8.39'
     const FEEDBACK_URL = 'https://github.com/Harry-FXH/dsh-music-widget/issues/new'
 
     function greatestCommonDivisor(a, b) {
@@ -1475,6 +1475,7 @@
 
         const tick = async () => {
           if (!alive || inFlight) return
+          timer = null
           inFlight = true
           const controller = new AbortController()
           const abortTimer = setTimeout(() => controller.abort(), 3000)
@@ -1503,7 +1504,7 @@
             clearTimeout(abortTimer)
             inFlight = false
           }
-          if (alive) {
+          if (alive && timer === null) {
             timer = setTimeout(tick, document.visibilityState === 'hidden' ? 1600 : 500)
           }
         }
@@ -1529,21 +1530,63 @@
       React.useEffect(() => {
         let alive = true
         let timer = null
+        let unsubscribe = null
+        let subscribedEngine = null
+        const watch = { key: '', since: 0, frozen: false, misses: 0 }
+
+        function wake() {
+          if (!alive || document.visibilityState === 'hidden') return
+          if (timer !== null) { clearTimeout(timer); timer = null }
+          sample()
+        }
 
         const sample = () => {
           if (!alive) return
-          const next = readPanelState(window[PANEL_PLAYER_KEY])
-          setPanel((previous) => {
-            if (next === null) return previous === null ? previous : null
-            return next
-          })
-          timer = setTimeout(sample, document.visibilityState === 'hidden' ? Math.max(1000, pollMs) : pollMs)
-        }
-
-        const wake = () => {
-          if (document.visibilityState !== 'visible') return
-          if (timer !== null) clearTimeout(timer)
-          sample()
+          try {
+            const engine = window[PANEL_PLAYER_KEY]
+            if (engine !== subscribedEngine && engine !== null && typeof engine === 'object') {
+              if (unsubscribe !== null) { try { unsubscribe() } catch { } ; unsubscribe = null }
+              subscribedEngine = engine
+              if (typeof engine.subscribe === 'function') {
+                try {
+                  const stop = engine.subscribe(() => { wake() })
+                  unsubscribe = typeof stop === 'function' ? stop : null
+                } catch { unsubscribe = null }
+              }
+            }
+            const next = readPanelState(engine)
+            if (next === null) {
+              // Keep the previous state across a few failed reads so one slow
+              // snapshot does not make the widget drop to the system source.
+              watch.misses += 1
+              if (watch.misses >= 8) {
+                watch.key = ''
+                watch.since = 0
+                watch.frozen = false
+                setPanel(null)
+              }
+            } else {
+              watch.misses = 0
+              const s = next.state
+              const key = [s.title, s.artist, s.playing, Number(s.position).toFixed(2)].join('\u0001')
+              if (key !== watch.key) {
+                watch.key = key
+                watch.since = Date.now()
+                watch.frozen = false
+              } else if (s.playing && s.hasSession && watch.since !== 0 && Date.now() - watch.since > 4000) {
+                // The engine keeps reporting the exact same playing frame: its
+                // proxy went stale. Flag it so the widget can fall back to the
+                // system source until the snapshot moves again.
+                watch.frozen = true
+              }
+              setPanel(watch.frozen ? { ...next, stale: true } : next)
+            }
+          } catch {
+            // Never let one bad sample kill the polling chain.
+          }
+          if (alive && timer === null) {
+            timer = setTimeout(sample, document.visibilityState === 'hidden' ? Math.max(1000, pollMs) : pollMs)
+          }
         }
 
         sample()
@@ -1552,6 +1595,7 @@
           alive = false
           clearTimeout(timer)
           document.removeEventListener('visibilitychange', wake)
+          if (unsubscribe !== null) { try { unsubscribe() } catch { } }
         }
       }, [pollMs])
 
@@ -1585,12 +1629,13 @@
 
       const hostState = payload?.state ?? null
       const panelAvailable = panel !== null
+      const panelUsable = panelAvailable && panel.stale !== true
       const systemPlaying = hostState?.playing === true
       let source = 'system'
       if (mode === 'dsh') {
-        source = panelAvailable ? 'panel' : 'system'
+        source = panelUsable ? 'panel' : 'system'
       } else if (mode === 'auto') {
-        source = panelAvailable && (panel.state.playing || !systemPlaying) ? 'panel' : 'system'
+        source = panelUsable && (panel.state.playing || !systemPlaying) ? 'panel' : 'system'
       }
 
       const chooseMode = (next) => {
