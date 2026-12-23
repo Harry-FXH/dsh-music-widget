@@ -773,15 +773,17 @@ function Enable-FloatDrag($control) {
 $script:ghost = $false
 $script:ghostHit = $false
 $script:closeFont = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
+$script:restoreFont = New-Object System.Drawing.Font('Segoe UI Symbol', 12, [System.Drawing.FontStyle]::Bold)
 $GHOST_OPACITY = 0.5
 $GHOST_TOGGLE_NORMAL = [System.Drawing.Color]::FromArgb(32, 36, 48)
 $GHOST_TOGGLE_ACTIVE = [System.Drawing.Color]::FromArgb(58, 74, 110)
 
 # Transparent ("ghost") mode: the whole window (cover included) turns
 # semi-transparent and passes mouse input through (WS_EX_TRANSPARENT) while
-# every element stays in place. The "透" chip itself stays clickable: a small
-# poll watches the cursor and temporarily lifts click-through while it hovers
-# the chip, so the mode can always be switched back.
+# every element stays in place. The "透" chip and the close button (switched to
+# ↺) stay clickable: a small poll watches the cursor and temporarily lifts
+# click-through while it hovers either one, so the mode can always be switched
+# back.
 function Set-ClickThrough([bool]$on) {
   $h = $form.Handle
   $style = [DshFloatNative]::GetWindowLong($h, -20)
@@ -804,6 +806,12 @@ function Set-Ghost([bool]$on) {
     Set-ClickThrough $true
     $ghostToggle.BackColor = $GHOST_TOGGLE_ACTIVE
     $ghostToggle.Invalidate()
+    $close.Text = '↺'
+    $close.Font = $script:restoreFont
+    $close.BackColor = [System.Drawing.Color]::FromArgb(32, 36, 48)
+    $close.ForeColor = [System.Drawing.Color]::White
+    $close.Location = New-Object System.Drawing.Point(370, 2)
+    $close.Size = New-Object System.Drawing.Size(28, 24)
   } else {
     $script:ghost = $false
     Set-ClickThrough $false
@@ -811,6 +819,12 @@ function Set-Ghost([bool]$on) {
     $script:ghostHit = $false
     $ghostToggle.BackColor = $GHOST_TOGGLE_NORMAL
     $ghostToggle.Invalidate()
+    $close.Text = '×'
+    $close.Font = $script:closeFont
+    $close.BackColor = $form.BackColor
+    $close.ForeColor = [System.Drawing.Color]::FromArgb(190, 196, 212)
+    $close.Location = New-Object System.Drawing.Point(374, 4)
+    $close.Size = New-Object System.Drawing.Size(22, 22)
     Refresh-Float
   }
 }
@@ -827,7 +841,7 @@ $close.Font = $script:closeFont
 $close.TabStop = $false
 $close.Cursor = [System.Windows.Forms.Cursors]::Hand
 $close.Add_Click({
-  $form.Close()
+  if ($script:ghost) { Set-Ghost $false } else { $form.Close() }
 })
 $form.Controls.Add($close)
 
@@ -855,8 +869,10 @@ $ghostTimer.Interval = 80
 $ghostTimer.Add_Tick({
   if (-not $script:ghost) { return }
   $p = $form.PointToClient([System.Windows.Forms.Cursor]::Position)
-  $r = $ghostToggle.Bounds
-  $over = ($p.X -ge $r.Left -and $p.X -le $r.Right -and $p.Y -ge $r.Top -and $p.Y -le $r.Bottom)
+  $over = $false
+  foreach ($r in @($ghostToggle.Bounds, $close.Bounds)) {
+    if ($p.X -ge $r.Left -and $p.X -le $r.Right -and $p.Y -ge $r.Top -and $p.Y -le $r.Bottom) { $over = $true }
+  }
   if ($over -and -not $script:ghostHit) {
     $script:ghostHit = $true
     Set-ClickThrough $false
