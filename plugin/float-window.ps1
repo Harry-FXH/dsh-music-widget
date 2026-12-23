@@ -19,6 +19,8 @@ public static class DshFloatNative {
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("user32.dll")] public static extern bool ReleaseCapture();
   [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+  [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 }
 '@
 
@@ -543,7 +545,6 @@ function Refresh-Float {
       }
     }
     $script:state = $res.state
-    if ($script:ghost) { return }
     if (-not $state -or -not $state.hasSession) {
       $script:isPanel = $false
       $script:hasLyrics = $false
@@ -770,46 +771,52 @@ function Enable-FloatDrag($control) {
 }
 
 $script:ghost = $false
-$script:ghostSaved = @{}
+$script:ghostHit = $false
+$script:ghostCoverVisible = $true
 $script:closeFont = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
-$script:restoreFont = New-Object System.Drawing.Font('Segoe UI Symbol', 12, [System.Drawing.FontStyle]::Bold)
+$GHOST_OPACITY = 0.72
+$GHOST_TOGGLE_NORMAL = [System.Drawing.Color]::FromArgb(32, 36, 48)
+$GHOST_TOGGLE_ACTIVE = [System.Drawing.Color]::FromArgb(58, 74, 110)
 
-# Transparent ("ghost") mode: hide every control and key the form background
-# out, leaving only the top-right chip (the close button, switched to ↺) so the
-# window neither covers nor intercepts clicks on what is behind it.
+# Transparent ("ghost") mode: the whole window turns semi-transparent, the cover
+# art is hidden, every other element stays, and the window passes mouse input
+# through (WS_EX_TRANSPARENT). The "透" chip itself stays clickable: a small
+# poll watches the cursor and temporarily lifts click-through while it hovers
+# the chip, so the mode can always be switched back.
+function Set-ClickThrough([bool]$on) {
+  $h = $form.Handle
+  $style = [DshFloatNative]::GetWindowLong($h, -20)
+  $WS_EX_LAYERED = 0x80000
+  $WS_EX_TRANSPARENT = 0x20
+  if ($on) { $new = $style -bor $WS_EX_LAYERED -bor $WS_EX_TRANSPARENT }
+  else { $new = $style -band (-bnot $WS_EX_TRANSPARENT) }
+  if ($new -ne $style) {
+    [void][DshFloatNative]::SetWindowLong($h, -20, $new)
+    [void][DshFloatNative]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 0, 0, 0x37)
+  }
+}
+
 function Set-Ghost([bool]$on) {
   if ($on -eq $script:ghost) { return }
   if ($on) {
-    $script:ghostSaved = @{}
-    foreach ($c in @($form.Controls)) {
-      if ($c -eq $close) { continue }
-      $script:ghostSaved[$c] = $c.Visible
-      $c.Visible = $false
-    }
     $script:ghost = $true
-    $close.Text = '↺'
-    $close.Font = $script:restoreFont
-    $close.BackColor = [System.Drawing.Color]::FromArgb(32, 36, 48)
-    $close.ForeColor = [System.Drawing.Color]::White
-    $close.Location = New-Object System.Drawing.Point(370, 2)
-    $close.Size = New-Object System.Drawing.Size(28, 24)
-    $toolTip.SetToolTip($close, '恢复窗口')
-    $form.TransparencyKey = $form.BackColor
+    $script:ghostCoverVisible = $cover.Visible
+    $cover.Visible = $false
+    $form.Opacity = $GHOST_OPACITY
+    $script:ghostHit = $false
+    Set-ClickThrough $true
+    $ghostToggle.BackColor = $GHOST_TOGGLE_ACTIVE
+    $ghostToggle.Invalidate()
+    $toolTip.SetToolTip($ghostToggle, '透明模式：半透明 · 隐藏封面 · 不挡鼠标（点击恢复）')
   } else {
     $script:ghost = $false
-    $form.TransparencyKey = [System.Drawing.Color]::Empty
-    foreach ($c in @($form.Controls)) {
-      if ($c -eq $close) { continue }
-      $c.Visible = if ($script:ghostSaved.ContainsKey($c)) { [bool]$script:ghostSaved[$c] } else { $true }
-    }
-    $script:ghostSaved = @{}
-    $close.Text = '×'
-    $close.Font = $script:closeFont
-    $close.BackColor = $form.BackColor
-    $close.ForeColor = [System.Drawing.Color]::FromArgb(190, 196, 212)
-    $close.Location = New-Object System.Drawing.Point(374, 4)
-    $close.Size = New-Object System.Drawing.Size(22, 22)
-    $toolTip.SetToolTip($close, '关闭')
+    Set-ClickThrough $false
+    $form.Opacity = 1.0
+    $cover.Visible = $script:ghostCoverVisible
+    $script:ghostHit = $false
+    $ghostToggle.BackColor = $GHOST_TOGGLE_NORMAL
+    $ghostToggle.Invalidate()
+    $toolTip.SetToolTip($ghostToggle, '透明模式：半透明 · 隐藏封面 · 不挡鼠标')
     Refresh-Float
   }
 }
@@ -826,17 +833,17 @@ $close.Font = $script:closeFont
 $close.TabStop = $false
 $close.Cursor = [System.Windows.Forms.Cursors]::Hand
 $close.Add_Click({
-  if ($script:ghost) { Set-Ghost $false } else { $form.Close() }
+  $form.Close()
 })
 $form.Controls.Add($close)
 
 $ghostToggle = New-Object System.Windows.Forms.Panel
 $ghostToggle.Location = New-Object System.Drawing.Point(303, 86)
 $ghostToggle.Size = New-Object System.Drawing.Size(24, 22)
-$ghostToggle.BackColor = [System.Drawing.Color]::FromArgb(32, 36, 48)
+$ghostToggle.BackColor = $GHOST_TOGGLE_NORMAL
 $ghostToggle.Cursor = [System.Windows.Forms.Cursors]::Hand
-$ghostToggle.Add_MouseEnter({ $ghostToggle.BackColor = [System.Drawing.Color]::FromArgb(42, 46, 57) })
-$ghostToggle.Add_MouseLeave({ $ghostToggle.BackColor = [System.Drawing.Color]::FromArgb(32, 36, 48) })
+$ghostToggle.Add_MouseEnter({ if (-not $script:ghost) { $ghostToggle.BackColor = [System.Drawing.Color]::FromArgb(42, 46, 57) } })
+$ghostToggle.Add_MouseLeave({ if (-not $script:ghost) { $ghostToggle.BackColor = $GHOST_TOGGLE_NORMAL } })
 $ghostToggle.Add_Paint({
   param($sender, $e)
   $g = $e.Graphics
@@ -844,12 +851,35 @@ $ghostToggle.Add_Paint({
   $flags = [System.Windows.Forms.TextFormatFlags]::HorizontalCenter -bor [System.Windows.Forms.TextFormatFlags]::VerticalCenter
   [System.Windows.Forms.TextRenderer]::DrawText($g, '透', $script:lyricFont, (New-Object System.Drawing.Rectangle(0, 0, $sender.ClientSize.Width, $sender.ClientSize.Height)), [System.Drawing.Color]::FromArgb(220, 226, 240), $flags)
 })
-$ghostToggle.Add_Click({ Set-Ghost $true })
+$ghostToggle.Add_Click({ Set-Ghost (-not $script:ghost) })
 $form.Controls.Add($ghostToggle)
 
 $toolTip = New-Object System.Windows.Forms.ToolTip
-$toolTip.SetToolTip($ghostToggle, '透明模式（只保留恢复按钮）')
+$toolTip.SetToolTip($ghostToggle, '透明模式：半透明 · 隐藏封面 · 不挡鼠标')
 $toolTip.SetToolTip($close, '关闭')
+
+# While in ghost mode the window is click-through, so it gets no mouse events
+# at all; poll the cursor instead and lift click-through only over the toggle.
+$ghostTimer = New-Object System.Windows.Forms.Timer
+$ghostTimer.Interval = 80
+$ghostTimer.Add_Tick({
+  if (-not $script:ghost) { return }
+  $p = $form.PointToClient([System.Windows.Forms.Cursor]::Position)
+  $r = $ghostToggle.Bounds
+  $over = ($p.X -ge $r.Left -and $p.X -le $r.Right -and $p.Y -ge $r.Top -and $p.Y -le $r.Bottom)
+  if ($over -and -not $script:ghostHit) {
+    $script:ghostHit = $true
+    Set-ClickThrough $false
+    $ghostToggle.BackColor = $GHOST_TOGGLE_ACTIVE
+    $ghostToggle.Invalidate()
+  } elseif (-not $over -and $script:ghostHit) {
+    $script:ghostHit = $false
+    Set-ClickThrough $true
+    $ghostToggle.BackColor = $GHOST_TOGGLE_ACTIVE
+    $ghostToggle.Invalidate()
+  }
+})
+$ghostTimer.Start()
 
 $form.Add_MouseDown({
   param($sender, $e)
