@@ -38,6 +38,27 @@ $form.TopMost = $true
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 $form.Location = New-Object System.Drawing.Point(($screen.Right - 430), ($screen.Top + 24))
 
+# Remembered position: stored in the plugin data dir and restored on next open,
+# clamped back into the virtual desktop so a disconnected monitor can't strand
+# the window off-screen.
+$posFile = Join-Path (Join-Path $env:LOCALAPPDATA 'dsh-music-widget') 'float-position.json'
+function Read-SavedFloatPosition {
+  try {
+    if (-not (Test-Path -LiteralPath $posFile)) { return $null }
+    $saved = Get-Content -LiteralPath $posFile -Raw -ErrorAction Stop | ConvertFrom-Json
+    $x = [int]$saved.x
+    $y = [int]$saved.y
+    $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    if ($x -lt ($vs.Left - $form.Width + 80)) { $x = $vs.Left }
+    if ($x -gt ($vs.Right - 80)) { $x = $vs.Right - $form.Width }
+    if ($y -lt ($vs.Top - 10)) { $y = $vs.Top }
+    if ($y -gt ($vs.Bottom - 40)) { $y = $vs.Bottom - $form.Height }
+    return New-Object System.Drawing.Point($x, $y)
+  } catch { return $null }
+}
+$savedPos = Read-SavedFloatPosition
+if ($savedPos) { $form.Location = $savedPos }
+
 $cover = New-Object System.Windows.Forms.PictureBox
 $cover.Location = New-Object System.Drawing.Point(14, 16)
 $cover.Size = New-Object System.Drawing.Size(88, 88)
@@ -897,5 +918,33 @@ $form.Add_MouseDown({
 foreach ($dragControl in @($cover, $titleClip, $title, $artistClip, $artist, $badge, $spinner)) {
   Enable-FloatDrag $dragControl
 }
+
+# Persist the window position shortly after it settles (dragging keeps moving
+# it), and once more when the window closes.
+$script:posDirty = $false
+function Save-FloatPosition {
+  try {
+    $dir = Split-Path -Parent $posFile
+    if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Force -Path $dir) }
+    $json = '{"x":' + $form.Location.X + ',"y":' + $form.Location.Y + '}'
+    [System.IO.File]::WriteAllText($posFile, $json, (New-Object System.Text.UTF8Encoding($false)))
+  } catch {}
+}
+$posTimer = New-Object System.Windows.Forms.Timer
+$posTimer.Interval = 500
+$posTimer.Add_Tick({
+  if (-not $script:posDirty) { return }
+  $script:posDirty = $false
+  Save-FloatPosition
+})
+$form.Add_LocationChanged({
+  if (-not $form.Visible) { return }
+  $script:posDirty = $true
+})
+$form.Add_FormClosing({
+  $script:posDirty = $false
+  Save-FloatPosition
+})
+$posTimer.Start()
 
 [System.Windows.Forms.Application]::Run($form)
