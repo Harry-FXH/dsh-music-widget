@@ -543,6 +543,7 @@ function Refresh-Float {
       }
     }
     $script:state = $res.state
+    if ($script:ghost) { return }
     if (-not $state -or -not $state.hasSession) {
       $script:isPanel = $false
       $script:hasLyrics = $false
@@ -768,6 +769,51 @@ function Enable-FloatDrag($control) {
   })
 }
 
+$script:ghost = $false
+$script:ghostSaved = @{}
+$script:closeFont = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
+$script:restoreFont = New-Object System.Drawing.Font('Segoe UI Symbol', 12, [System.Drawing.FontStyle]::Bold)
+
+# Transparent ("ghost") mode: hide every control and key the form background
+# out, leaving only the top-right chip (the close button, switched to ↺) so the
+# window neither covers nor intercepts clicks on what is behind it.
+function Set-Ghost([bool]$on) {
+  if ($on -eq $script:ghost) { return }
+  if ($on) {
+    $script:ghostSaved = @{}
+    foreach ($c in @($form.Controls)) {
+      if ($c -eq $close) { continue }
+      $script:ghostSaved[$c] = $c.Visible
+      $c.Visible = $false
+    }
+    $script:ghost = $true
+    $close.Text = '↺'
+    $close.Font = $script:restoreFont
+    $close.BackColor = [System.Drawing.Color]::FromArgb(32, 36, 48)
+    $close.ForeColor = [System.Drawing.Color]::White
+    $close.Location = New-Object System.Drawing.Point(370, 2)
+    $close.Size = New-Object System.Drawing.Size(28, 24)
+    $toolTip.SetToolTip($close, '恢复窗口')
+    $form.TransparencyKey = $form.BackColor
+  } else {
+    $script:ghost = $false
+    $form.TransparencyKey = [System.Drawing.Color]::Empty
+    foreach ($c in @($form.Controls)) {
+      if ($c -eq $close) { continue }
+      $c.Visible = if ($script:ghostSaved.ContainsKey($c)) { [bool]$script:ghostSaved[$c] } else { $true }
+    }
+    $script:ghostSaved = @{}
+    $close.Text = '×'
+    $close.Font = $script:closeFont
+    $close.BackColor = $form.BackColor
+    $close.ForeColor = [System.Drawing.Color]::FromArgb(190, 196, 212)
+    $close.Location = New-Object System.Drawing.Point(374, 4)
+    $close.Size = New-Object System.Drawing.Size(22, 22)
+    $toolTip.SetToolTip($close, '关闭')
+    Refresh-Float
+  }
+}
+
 $close = New-Object System.Windows.Forms.Button
 $close.Text = '×'
 $close.Location = New-Object System.Drawing.Point(374, 4)
@@ -776,11 +822,34 @@ $close.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $close.FlatAppearance.BorderSize = 0
 $close.BackColor = $form.BackColor
 $close.ForeColor = [System.Drawing.Color]::FromArgb(190, 196, 212)
-$close.Font = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
+$close.Font = $script:closeFont
 $close.TabStop = $false
 $close.Cursor = [System.Windows.Forms.Cursors]::Hand
-$close.Add_Click({ $form.Close() })
+$close.Add_Click({
+  if ($script:ghost) { Set-Ghost $false } else { $form.Close() }
+})
 $form.Controls.Add($close)
+
+$ghostToggle = New-Object System.Windows.Forms.Panel
+$ghostToggle.Location = New-Object System.Drawing.Point(303, 86)
+$ghostToggle.Size = New-Object System.Drawing.Size(24, 22)
+$ghostToggle.BackColor = [System.Drawing.Color]::FromArgb(32, 36, 48)
+$ghostToggle.Cursor = [System.Windows.Forms.Cursors]::Hand
+$ghostToggle.Add_MouseEnter({ $ghostToggle.BackColor = [System.Drawing.Color]::FromArgb(42, 46, 57) })
+$ghostToggle.Add_MouseLeave({ $ghostToggle.BackColor = [System.Drawing.Color]::FromArgb(32, 36, 48) })
+$ghostToggle.Add_Paint({
+  param($sender, $e)
+  $g = $e.Graphics
+  $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+  $flags = [System.Windows.Forms.TextFormatFlags]::HorizontalCenter -bor [System.Windows.Forms.TextFormatFlags]::VerticalCenter
+  [System.Windows.Forms.TextRenderer]::DrawText($g, '透', $script:lyricFont, (New-Object System.Drawing.Rectangle(0, 0, $sender.ClientSize.Width, $sender.ClientSize.Height)), [System.Drawing.Color]::FromArgb(220, 226, 240), $flags)
+})
+$ghostToggle.Add_Click({ Set-Ghost $true })
+$form.Controls.Add($ghostToggle)
+
+$toolTip = New-Object System.Windows.Forms.ToolTip
+$toolTip.SetToolTip($ghostToggle, '透明模式（只保留恢复按钮）')
+$toolTip.SetToolTip($close, '关闭')
 
 $form.Add_MouseDown({
   param($sender, $e)

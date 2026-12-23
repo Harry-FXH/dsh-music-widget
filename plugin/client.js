@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
     const PANEL_PLAYER_KEY = '__dshMusicPlayer'
     const PANEL_POLL_MS = 320
     const EDGE = 8
-    const VERSION = '1.8.41'
+    const VERSION = '1.8.42'
     const FEEDBACK_URL = 'https://github.com/Harry-FXH/dsh-music-widget/issues/new'
 
     function greatestCommonDivisor(a, b) {
@@ -1541,6 +1541,11 @@ window.__ModuleLoader__.load({
         }
 
         const sample = () => {
+          // The timeout that fired this call has already been consumed; without
+          // clearing it the `timer === null` check at the end never re-arms the
+          // chain, so the widget freezes whenever the window is hidden and the
+          // engine's subscribe callback cannot wake it.
+          timer = null
           if (!alive) return
           try {
             const engine = window[PANEL_PLAYER_KEY]
