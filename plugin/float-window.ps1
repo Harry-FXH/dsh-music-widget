@@ -466,6 +466,8 @@ $script:spinFrame = 0
 $script:waitForState = $false
 $script:waitAfter = [DateTime]::MinValue
 $script:waitDeadline = [DateTime]::MinValue
+$script:lastOkAt = [DateTime]::UtcNow
+$script:displayPosition = 0.0
 
 $spinTimer = New-Object System.Windows.Forms.Timer
 $spinTimer.Interval = 90
@@ -480,6 +482,11 @@ $spinTimer.Add_Tick({
       $script:waitForState = $true
       $script:waitAfter = [DateTime]::UtcNow.AddMilliseconds(550)
       $script:waitDeadline = [DateTime]::UtcNow.AddSeconds(3)
+    } elseif (([DateTime]::UtcNow - $entry.Started).TotalSeconds -gt 3) {
+      # A command that never answers must not freeze the whole window forever.
+      try { $entry.Client.CancelAsync() } catch { }
+      try { $entry.Client.Dispose() } catch { }
+      [void]$script:pendingCommands.Remove($entry)
     }
   }
   if ($script:waitForState -and [DateTime]::UtcNow -gt $script:waitDeadline) {
@@ -515,7 +522,7 @@ function Invoke-FloatCommand([string]$action, $value = $null) {
     $client = New-Object System.Net.WebClient
     $client.Headers['Content-Type'] = 'application/json'
     $task = $client.UploadStringTaskAsync("$base/music-widget/float/command?token=$token", 'POST', $json)
-    [void]$script:pendingCommands.Add([pscustomobject]@{ Task = $task; Client = $client })
+    [void]$script:pendingCommands.Add([pscustomobject]@{ Task = $task; Client = $client; Started = [DateTime]::UtcNow })
     $spinner.Visible = $true
     $spinner.BringToFront()
     if (-not $spinTimer.Enabled) { $spinTimer.Start() }
@@ -526,6 +533,7 @@ function Refresh-Float {
   if ($script:pendingCommands.Count -gt 0) { return }
   try {
     $res = Invoke-RestMethod -Uri "$base/music-widget/float/state?token=$token" -TimeoutSec 1
+    $script:lastOkAt = [DateTime]::UtcNow
     if ($script:waitForState) {
       if ([DateTime]::UtcNow -lt $script:waitAfter) { return }
       $script:waitForState = $false
@@ -549,6 +557,20 @@ function Refresh-Float {
       $chorus.Visible = $false
       return
     }
+    # Interpolate between pushes so the clock and progress bar move every 100ms
+    # without waiting for the widget's (possibly 500ms) sync tick.
+    $displayPosition = [double]$state.position
+    $clockAt = 0.0
+    if ($state.PSObject.Properties['clockAt']) { $clockAt = [double]$state.clockAt }
+    if ($state.playing -and -not [bool]$res.stale -and $clockAt -gt 0) {
+      $elapsed = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $clockAt) / 1000
+      if ($elapsed -gt 0) { $displayPosition += $elapsed }
+    }
+    if ([double]$state.duration -gt 0 -and $displayPosition -gt [double]$state.duration) {
+      $displayPosition = [double]$state.duration
+    }
+    if ($displayPosition -lt 0) { $displayPosition = 0.0 }
+    $script:displayPosition = $displayPosition
     $script:isPanel = $state.source -eq 'panel'
     if ($state.PSObject.Properties['lyricAlign']) {
       $incomingAlign = [string]$state.lyricAlign
@@ -564,9 +586,9 @@ function Refresh-Float {
     $speaker.Text = if ($state.muted) { '🔇' } else { '🔊' }
     $speaker.ForeColor = if ($state.muted) { [System.Drawing.Color]::FromArgb(150, 155, 168) } else { [System.Drawing.Color]::White }
     if (-not $script:seekDragging -and -not $seek.Focused) {
-      $seek.Value = [Math]::Max(0, [Math]::Min(1000, [int](($state.position / [Math]::Max(1, $state.duration)) * 1000)))
+      $seek.Value = [Math]::Max(0, [Math]::Min(1000, [int](($displayPosition / [Math]::Max(1, $state.duration)) * 1000)))
     }
-    $cur.Text = Format-Time $state.position
+    $cur.Text = Format-Time $displayPosition
     $dur.Text = Format-Time $state.duration
     $showChorus = $false
     $chorusAt = $null
@@ -611,7 +633,13 @@ function Refresh-Float {
         $cover.Image = $img
       } catch { }
     }
-  } catch { }
+  } catch {
+    if (([DateTime]::UtcNow - $script:lastOkAt).TotalSeconds -gt 8) {
+      # The host is gone (DSH restarted or closed). This window's token belongs
+      # to the dead host, so it can never recover: close it instead of freezing.
+      try { $form.Close() } catch { }
+    }
+  }
 }
 
 $script:titleMarquee = Add-Marquee $title $titleClip 'bounce'
@@ -703,13 +731,13 @@ $adjust10.Add_Click({ $script:adjustStep = 10; Update-AdjustButtons })
 $adjust30.Add_Click({ $script:adjustStep = 30; Update-AdjustButtons })
 $adjustBack.Add_Click({
   if ($script:state -and $script:state.duration) {
-    $target = [Math]::Max(0.0, [double]$script:state.position - [double]$script:adjustStep)
+    $target = [Math]::Max(0.0, [double]$script:displayPosition - [double]$script:adjustStep)
     Invoke-FloatCommand 'seek' $target
   }
 })
 $adjustFwd.Add_Click({
   if ($script:state -and $script:state.duration) {
-    $target = [Math]::Min([double]$script:state.duration, [double]$script:state.position + [double]$script:adjustStep)
+    $target = [Math]::Min([double]$script:state.duration, [double]$script:displayPosition + [double]$script:adjustStep)
     Invoke-FloatCommand 'seek' $target
   }
 })

@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
     const PANEL_PLAYER_KEY = '__dshMusicPlayer'
     const PANEL_POLL_MS = 320
     const EDGE = 8
-    const VERSION = '1.8.39'
+    const VERSION = '1.8.41'
     const FEEDBACK_URL = 'https://github.com/Harry-FXH/dsh-music-widget/issues/new'
 
     function greatestCommonDivisor(a, b) {
@@ -2246,6 +2246,16 @@ window.__ModuleLoader__.load({
           const m = musicRef.current
           const state = m?.state
           if (!m || !state) return
+          const nowMs = Date.now()
+          // Send the position the sidebar is showing right now (base frame +
+          // elapsed since updatedAt), plus clockAt so the native window can keep
+          // interpolating between pushes instead of waiting for the next tick.
+          let position = Math.max(0, Number(state.position) || 0)
+          const updatedAt = Number(state.updatedAt)
+          if (state.playing === true && m.stale !== true && Number.isFinite(updatedAt)) {
+            position += Math.max(0, (nowMs - updatedAt) / 1000)
+            if (Number(state.duration) > 0) position = Math.min(Number(state.duration), position)
+          }
           void fetch('/music-widget/float/sync', {
             method: 'POST',
             headers: { 'content-type': 'application/json', accept: 'application/json' },
@@ -2256,7 +2266,8 @@ window.__ModuleLoader__.load({
               artist: state.artist,
               album: state.album,
               playing: state.playing,
-              position: state.position,
+              position,
+              clockAt: nowMs,
               duration: state.duration,
               volume: state.volume,
               muted: state.muted,

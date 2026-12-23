@@ -124,6 +124,11 @@ function killFloat() {
 }
 
 export function registerFloat(ctx) {
+  // The bearer token is regenerated with the host process, so a float window
+  // left over from an earlier DSH run can never reach this host again. It only
+  // keeps showing the last frame it received (frozen time and lyrics), so clear
+  // such orphans on startup instead of leaving them on screen.
+  killFloat()
   let latest = null
   let latestAt = 0
   let seq = 0
@@ -291,4 +296,3 @@ export function registerFloat(ctx) {
     },
   }, 'music-widget: float open')
 }
-
