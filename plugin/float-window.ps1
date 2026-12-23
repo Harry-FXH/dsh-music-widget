@@ -772,15 +772,14 @@ function Enable-FloatDrag($control) {
 
 $script:ghost = $false
 $script:ghostHit = $false
-$script:ghostCoverVisible = $true
 $script:closeFont = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
-$GHOST_OPACITY = 0.72
+$GHOST_OPACITY = 0.5
 $GHOST_TOGGLE_NORMAL = [System.Drawing.Color]::FromArgb(32, 36, 48)
 $GHOST_TOGGLE_ACTIVE = [System.Drawing.Color]::FromArgb(58, 74, 110)
 
-# Transparent ("ghost") mode: the whole window turns semi-transparent, the cover
-# art is hidden, every other element stays, and the window passes mouse input
-# through (WS_EX_TRANSPARENT). The "透" chip itself stays clickable: a small
+# Transparent ("ghost") mode: the whole window (cover included) turns
+# semi-transparent and passes mouse input through (WS_EX_TRANSPARENT) while
+# every element stays in place. The "透" chip itself stays clickable: a small
 # poll watches the cursor and temporarily lifts click-through while it hovers
 # the chip, so the mode can always be switched back.
 function Set-ClickThrough([bool]$on) {
@@ -800,23 +799,18 @@ function Set-Ghost([bool]$on) {
   if ($on -eq $script:ghost) { return }
   if ($on) {
     $script:ghost = $true
-    $script:ghostCoverVisible = $cover.Visible
-    $cover.Visible = $false
     $form.Opacity = $GHOST_OPACITY
     $script:ghostHit = $false
     Set-ClickThrough $true
     $ghostToggle.BackColor = $GHOST_TOGGLE_ACTIVE
     $ghostToggle.Invalidate()
-    $toolTip.SetToolTip($ghostToggle, '透明模式：半透明 · 隐藏封面 · 不挡鼠标（点击恢复）')
   } else {
     $script:ghost = $false
     Set-ClickThrough $false
     $form.Opacity = 1.0
-    $cover.Visible = $script:ghostCoverVisible
     $script:ghostHit = $false
     $ghostToggle.BackColor = $GHOST_TOGGLE_NORMAL
     $ghostToggle.Invalidate()
-    $toolTip.SetToolTip($ghostToggle, '透明模式：半透明 · 隐藏封面 · 不挡鼠标')
     Refresh-Float
   }
 }
@@ -853,10 +847,6 @@ $ghostToggle.Add_Paint({
 })
 $ghostToggle.Add_Click({ Set-Ghost (-not $script:ghost) })
 $form.Controls.Add($ghostToggle)
-
-$toolTip = New-Object System.Windows.Forms.ToolTip
-$toolTip.SetToolTip($ghostToggle, '透明模式：半透明 · 隐藏封面 · 不挡鼠标')
-$toolTip.SetToolTip($close, '关闭')
 
 # While in ghost mode the window is click-through, so it gets no mouse events
 # at all; poll the cursor instead and lift click-through only over the toggle.
