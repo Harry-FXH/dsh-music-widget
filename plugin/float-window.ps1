@@ -490,6 +490,7 @@ $script:waitForState = $false
 $script:waitAfter = [DateTime]::MinValue
 $script:waitDeadline = [DateTime]::MinValue
 $script:lastOkAt = [DateTime]::UtcNow
+$script:lastTargetCheck = [DateTime]::MinValue
 $script:displayPosition = 0.0
 
 $spinTimer = New-Object System.Windows.Forms.Timer
@@ -555,6 +556,26 @@ function Invoke-FloatCommand([string]$action, $value = $null) {
 function Refresh-Float {
   if ($form.IsDisposed) { return }
   if ($script:pendingCommands.Count -gt 0) { return }
+  try {
+    if (([DateTime]::UtcNow - $script:lastTargetCheck).TotalMilliseconds -gt 900) {
+      $script:lastTargetCheck = [DateTime]::UtcNow
+      $tf = Join-Path (Join-Path $env:LOCALAPPDATA 'dsh-music-widget') 'float-target.json'
+      if (Test-Path -LiteralPath $tf) {
+        $t = [System.IO.File]::ReadAllText($tf)
+        if ($t) {
+          $obj = $t | ConvertFrom-Json
+          $age = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [double]$obj.at
+          if ($age -ge -2000 -and $age -lt 8000 -and $obj.token -and $obj.base) {
+            if ([string]$obj.base -ne $base -or [string]$obj.token -ne $token) {
+              $script:base = [string]$obj.base
+              $script:token = [string]$obj.token
+              $script:lastCover = ''
+            }
+          }
+        }
+      }
+    }
+  } catch { }
   try {
     $res = Invoke-RestMethod -Uri "$base/music-widget/float/state?token=$token" -TimeoutSec 1
     $script:lastOkAt = [DateTime]::UtcNow

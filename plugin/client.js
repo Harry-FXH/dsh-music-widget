@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
     const PANEL_PLAYER_KEY = '__dshMusicPlayer'
     const PANEL_POLL_MS = 320
     const EDGE = 8
-    const VERSION = '1.8.48'
+    const VERSION = '1.8.49'
     const FEEDBACK_URL = 'https://github.com/Harry-FXH/dsh-music-widget/issues/new'
 
     function greatestCommonDivisor(a, b) {

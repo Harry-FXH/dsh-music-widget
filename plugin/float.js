@@ -14,7 +14,7 @@
  */
 import { spawn, execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { readFileSync, statSync, createReadStream } from 'node:fs'
+import { readFileSync, statSync, createReadStream, writeFileSync, renameSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -112,6 +112,11 @@ function isFloatRunning() {
   }
 }
 
+// There is a single float window shared by all workspaces: it follows whichever
+// workspace is active through the float-target.json file written by /sync. It
+// must only be killed on an explicit user "close", never when a plugin loads —
+// every workspace runs its own DSH host and loads this plugin, so a kill here
+// would make the window vanish the moment the user opens another workspace.
 function killFloat() {
   try {
     execFileSync(powershellPath(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', [
@@ -126,9 +131,10 @@ function killFloat() {
 export function registerFloat(ctx) {
   // The bearer token is regenerated with the host process, so a float window
   // left over from an earlier DSH run can never reach this host again. It only
-  // keeps showing the last frame it received (frozen time and lyrics), so clear
-  // such orphans on startup instead of leaving them on screen.
-  killFloat()
+  // keeps showing the last frame it received (frozen time and lyrics); such a
+  // window exits by itself after a few seconds without its host. Do NOT kill
+  // float windows here: the plugin is loaded by every workspace's host, and a
+  // global kill would close a window that belongs to another workspace.
   let latest = null
   let latestAt = 0
   let seq = 0
@@ -189,6 +195,14 @@ export function registerFloat(ctx) {
         if (typeof body.coverUrl === 'string' && body.coverUrl.startsWith('/music-widget/cover')) {
           body.coverUrl = `/music-widget/float/cover?token=${TOKEN}&v=${Date.now()}`
         }
+        // Advertise this host as the active float target so the single float
+        // window follows the workspace the user is currently looking at.
+        try {
+          const host = req.headers.host || `127.0.0.1:${process.env.DSH_WEB_PORT || ''}`
+          const target = join(dataDir(), 'float-target.json')
+          writeFileSync(target + '.tmp', JSON.stringify({ base: `http://${host}`, token: TOKEN, at: Date.now() }), 'utf8')
+          renameSync(target + '.tmp', target)
+        } catch { }
         latest = body
         latestAt = Date.now()
         sendJson(res, 200, { ok: true })
@@ -284,6 +298,10 @@ export function registerFloat(ctx) {
       const host = req.headers.host || `127.0.0.1:${process.env.DSH_WEB_PORT || ''}`
       const url = `http://${host}/music-widget/float?token=${TOKEN}`
       try {
+        if (isFloatRunning()) {
+          sendJson(res, 200, { ok: true, url, open: true })
+          return
+        }
         closeFloat()
         const child = spawn(WINDOW_EXE, ['-Url', url], {
           detached: true, stdio: 'ignore',
