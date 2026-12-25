@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Web
+Add-Type -AssemblyName System.Net.Http
 
 $uri = [Uri]$Url
 $base = $uri.GetLeftPart([UriPartial]::Authority)
@@ -491,6 +492,13 @@ $script:waitAfter = [DateTime]::MinValue
 $script:waitDeadline = [DateTime]::MinValue
 $script:lastOkAt = [DateTime]::UtcNow
 $script:lastTargetCheck = [DateTime]::MinValue
+$script:stateTask = $null
+$script:stateTaskStarted = [DateTime]::MinValue
+$script:stateClient = $null
+$script:coverTask = $null
+$script:coverTaskStarted = [DateTime]::MinValue
+$script:coverClient = $null
+$script:closedFailSince = $null
 $script:displayPosition = 0.0
 
 $spinTimer = New-Object System.Windows.Forms.Timer
@@ -553,11 +561,75 @@ function Invoke-FloatCommand([string]$action, $value = $null) {
   } catch { }
 }
 
+function Get-FetchFailureKind($err) {
+  # closed: the DSH host process is gone (connection refused).
+  # token:  the host is alive but reloaded the plugin (new token) - wait for float-target.json.
+  # busy:   the host is alive but busy; never treat as gone.
+  $e = $err.Exception
+  for ($i = 0; $i -lt 8 -and $null -ne $e; $i++) {
+    if ($e -is [System.Net.WebException]) {
+      if ($e.Status -eq [System.Net.WebExceptionStatus]::ConnectFailure) { return 'closed' }
+      if ($e.Status -eq [System.Net.WebExceptionStatus]::Timeout) { return 'busy' }
+      if ($e.Response) {
+        try {
+          $code = [int]$e.Response.StatusCode
+          if ($code -eq 403 -or $code -eq 401) { return 'token' }
+          if ($code -ge 500) { return 'busy' }
+        } catch { }
+      }
+    }
+    if ($e -is [System.Net.Sockets.SocketException]) {
+      $se = [string]$e.SocketErrorCode
+      if ($se -eq 'ConnectionRefused' -or $se -eq 'HostNotFound' -or $se -eq 'NetworkUnreachable' -or $se -eq 'NetworkDown' -or $se -eq 'TimedOut') { return 'closed' }
+    }
+    if ($e -is [System.Threading.Tasks.TaskCanceledException]) { return 'busy' }
+    $e = $e.InnerException
+  }
+  $msg = [string]$err.Exception.Message
+  if ($msg -match '403|401|Forbidden|Unauthorized') { return 'token' }
+  return 'busy'
+}
+
+function Handle-StateFailure($err) {
+  $kind = Get-FetchFailureKind $err
+  if ($kind -eq 'closed') {
+    if ($null -eq $script:closedFailSince) { $script:closedFailSince = [DateTime]::UtcNow }
+    if (([DateTime]::UtcNow - $script:closedFailSince).TotalSeconds -gt 8) {
+      # The host process is gone. This window's token can never recover: close it.
+      try { $form.Close() } catch { }
+    }
+  } elseif ($kind -eq 'token') {
+    $script:closedFailSince = $null
+    # Waiting for the renderer to publish a fresh token through float-target.json.
+    if (([DateTime]::UtcNow - $script:lastOkAt).TotalSeconds -gt 75) {
+      try { $form.Close() } catch { }
+    }
+  } else {
+    # Host is busy (long conversation loading); keep the window and retry later.
+    $script:closedFailSince = $null
+  }
+}
+
+function Start-StateFetch {
+  try {
+    $u = "$base/music-widget/float/state?token=$token"
+    $script:stateTask = $script:stateClient.GetStringAsync($u)
+    $script:stateTaskStarted = [DateTime]::UtcNow
+  } catch {
+    $script:stateTask = $null
+  }
+}
+
 function Refresh-Float {
   if ($form.IsDisposed) { return }
   if ($script:pendingCommands.Count -gt 0) { return }
+  if ($null -eq $script:stateClient) {
+    try { $script:stateClient = New-Object System.Net.Http.HttpClient } catch { $script:stateClient = $null; return }
+    try { $script:stateClient.Timeout = [TimeSpan]::FromSeconds(60) } catch { }
+  }
+  # Follow a token published by the renderer (workspace switch reloads the plugin in-process).
   try {
-    if (([DateTime]::UtcNow - $script:lastTargetCheck).TotalMilliseconds -gt 900) {
+    if (([DateTime]::UtcNow - $script:lastTargetCheck).TotalMilliseconds -gt 700) {
       $script:lastTargetCheck = [DateTime]::UtcNow
       $tf = Join-Path (Join-Path $env:LOCALAPPDATA 'dsh-music-widget') 'float-target.json'
       if (Test-Path -LiteralPath $tf) {
@@ -565,20 +637,55 @@ function Refresh-Float {
         if ($t) {
           $obj = $t | ConvertFrom-Json
           $age = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [double]$obj.at
-          if ($age -ge -2000 -and $age -lt 8000 -and $obj.token -and $obj.base) {
+          if ($age -ge -2000 -and $age -lt 15000 -and $obj.token -and $obj.base) {
             if ([string]$obj.base -ne $base -or [string]$obj.token -ne $token) {
               $script:base = [string]$obj.base
               $script:token = [string]$obj.token
               $script:lastCover = ''
+              $script:lastOkAt = [DateTime]::UtcNow
+              $script:closedFailSince = $null
+              $script:stateTask = $null
+              try { if ($script:coverClient) { $script:coverClient.CancelAsync() } } catch { }
+              $script:coverTask = $null
             }
           }
         }
       }
     }
   } catch { }
+  # Pick up an asynchronously downloaded cover.
+  if ($null -ne $script:coverTask) {
+    if ($script:coverTask.IsCompleted) {
+      try {
+        $bytes = $script:coverTask.GetAwaiter().GetResult()
+        if ($bytes -and $bytes.Length -gt 0) {
+          $ms = New-Object System.IO.MemoryStream(,$bytes)
+          $img = [System.Drawing.Image]::FromStream($ms)
+          if ($cover.Image) { $cover.Image.Dispose() }
+          $cover.Image = $img
+        }
+      } catch { }
+      $script:coverTask = $null
+    } elseif (([DateTime]::UtcNow - $script:coverTaskStarted).TotalSeconds -gt 20) {
+      try { if ($script:coverClient) { $script:coverClient.CancelAsync() } } catch { }
+      $script:coverTask = $null
+    }
+  }
+  $task = $script:stateTask
+  if ($null -eq $task) {
+    Start-StateFetch
+    return
+  }
+  if (-not $task.IsCompleted) {
+    if (([DateTime]::UtcNow - $script:stateTaskStarted).TotalSeconds -gt 75) { $script:stateTask = $null }
+    return
+  }
+  $script:stateTask = $null
   try {
-    $res = Invoke-RestMethod -Uri "$base/music-widget/float/state?token=$token" -TimeoutSec 1
+    $json = $task.GetAwaiter().GetResult()
+    $res = $json | ConvertFrom-Json
     $script:lastOkAt = [DateTime]::UtcNow
+    $script:closedFailSince = $null
     if ($script:waitForState) {
       if ([DateTime]::UtcNow -lt $script:waitAfter) { return }
       $script:waitForState = $false
@@ -670,20 +777,14 @@ function Refresh-Float {
     if ($state.coverUrl -and $state.coverUrl -ne $lastCover) {
       $script:lastCover = [string]$state.coverUrl
       try {
+        if ($null -eq $script:coverClient) { $script:coverClient = New-Object System.Net.WebClient }
         $u = if ($state.coverUrl -like 'http*') { $state.coverUrl } else { "$base$($state.coverUrl)" }
-        $bytes = (New-Object System.Net.WebClient).DownloadData($u)
-        $ms = New-Object System.IO.MemoryStream(,$bytes)
-        $img = [System.Drawing.Image]::FromStream($ms)
-        if ($cover.Image) { $cover.Image.Dispose() }
-        $cover.Image = $img
+        $script:coverTask = $script:coverClient.DownloadDataTaskAsync($u)
+        $script:coverTaskStarted = [DateTime]::UtcNow
       } catch { }
     }
   } catch {
-    if (([DateTime]::UtcNow - $script:lastOkAt).TotalSeconds -gt 8) {
-      # The host is gone (DSH restarted or closed). This window's token belongs
-      # to the dead host, so it can never recover: close it instead of freezing.
-      try { $form.Close() } catch { }
-    }
+    Handle-StateFailure $_
   }
 }
 
