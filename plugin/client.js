@@ -16,7 +16,7 @@ window.__ModuleLoader__.load({
     const PANEL_PLAYER_KEY = '__dshMusicPlayer'
     const PANEL_POLL_MS = 320
     const EDGE = 8
-    const VERSION = '1.8.50'
+    const VERSION = '1.8.51'
     const FEEDBACK_URL = 'https://github.com/Harry-FXH/dsh-music-widget/issues/new'
 
     function greatestCommonDivisor(a, b) {
@@ -35,6 +35,20 @@ window.__ModuleLoader__.load({
       const base = greatestCommonDivisor(500, Number.isFinite(offset) ? offset : 0)
       // 500ms 与歌词偏移的最大公因数；下限 25ms，避免 5ms 档位把渲染和本地同步打满。
       return Math.max(25, Math.min(500, base || 500))
+    }
+
+    // Fire-and-forget fetches still hold a Chromium network stream until their
+    // response body is read or cancelled. Left unread, a 500ms poll leaks a
+    // couple of handles per request and slowly balloons the renderer until OOM.
+    function discardResponse(response) {
+      try {
+        if (!response) return
+        if (typeof response.arrayBuffer === 'function') {
+          response.arrayBuffer().catch(() => { })
+        } else if (response.body && response.body.locked !== true && typeof response.body.cancel === 'function') {
+          response.body.cancel().catch(() => { })
+        }
+      } catch { }
     }
 
     const dictionaries = {
@@ -1182,7 +1196,10 @@ window.__ModuleLoader__.load({
           headers: { accept: 'application/json' },
           signal: controller.signal,
         })
-          .then((response) => response.ok ? response.json() : null)
+          .then((response) => {
+            if (!response.ok) { discardResponse(response); return null }
+            return response.json()
+          })
           .then((body) => {
             const ranges = Array.isArray(body?.chorus) ? body.chorus : []
             let earliest = null
@@ -1267,7 +1284,10 @@ window.__ModuleLoader__.load({
           ? `/music/online/lyric?provider=${encodeURIComponent(provider)}&id=${encodeURIComponent(id)}`
           : `/music/lyrics?path=${encodeURIComponent(path)}`
         void fetch(url, { cache: 'no-store', headers: { accept: 'application/json' }, signal: controller.signal })
-          .then((response) => (response.ok ? response.json() : null))
+          .then((response) => {
+            if (!response.ok) { discardResponse(response); return null }
+            return response.json()
+          })
           .then((payload) => {
             if (!payload?.ok) return
             const lines = normalizeLyricLines(payload)
@@ -2285,12 +2305,12 @@ window.__ModuleLoader__.load({
               lyricTranslation: lyricsRef.current.translation || '',
               hasLyrics: lyricsRef.current.hasLyrics === true,
             }),
-          }).catch(() => { })
+          }).then(discardResponse).catch(() => { })
         }
         const poll = async () => {
           try {
             const response = await fetch('/music-widget/float/commands', { cache: 'no-store' })
-            if (!response.ok) return
+            if (!response.ok) { discardResponse(response); return }
             const payload = await response.json()
             for (const item of payload?.commands || []) {
               const relay = relayRef.current
@@ -2484,7 +2504,7 @@ window.__ModuleLoader__.load({
       const checkFloatOpen = async () => {
         try {
           const response = await fetch('/music-widget/float/status', { cache: 'no-store' })
-          if (!response.ok) return null
+          if (!response.ok) { discardResponse(response); return null }
           const payload = await response.json()
           return payload && payload.ok ? Boolean(payload.open) : null
         } catch {
@@ -2494,7 +2514,8 @@ window.__ModuleLoader__.load({
 
       const closeFloatingWindow = async () => {
         try {
-          await fetch('/music-widget/float/close', { method: 'POST' })
+          const response = await fetch('/music-widget/float/close', { method: 'POST' })
+          discardResponse(response)
         } catch { }
         disposeFloat(true)
         setFloatOpen(false)
@@ -2522,11 +2543,13 @@ window.__ModuleLoader__.load({
         try {
           const response = await fetch('/music-widget/float/open', { method: 'POST' })
           if (response.ok) {
+            discardResponse(response)
             setFloatOpen(true)
             setSettingsAnchor(null)
             setNotice(t('floatingOpen'))
             return
           }
+          discardResponse(response)
         } catch { }
         let win = null
         let lastError = null

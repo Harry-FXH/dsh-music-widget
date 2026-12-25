@@ -108,11 +108,12 @@
   };
   const send = async (action, value) => {
     try {
-      await fetch('/music-widget/float/command?token=' + encodeURIComponent(token), {
+      const response = await fetch('/music-widget/float/command?token=' + encodeURIComponent(token), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(value === undefined ? { action } : { action, value }),
       });
+      await response.arrayBuffer().catch(() => { });
     } catch { }
   };
 
@@ -163,7 +164,10 @@
   const poll = async () => {
     try {
       const res = await fetch('/music-widget/float/state?token=' + encodeURIComponent(token), { cache: 'no-store' });
-      if (!res.ok) throw new Error('state');
+      if (!res.ok) {
+        await res.arrayBuffer().catch(() => { });
+        throw new Error('state');
+      }
       const data = await res.json();
       state = data.state;
       lastAt = Date.now();
