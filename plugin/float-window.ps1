@@ -553,6 +553,7 @@ function Invoke-FloatCommand([string]$action, $value = $null) {
 }
 
 function Refresh-Float {
+  if ($form.IsDisposed) { return }
   if ($script:pendingCommands.Count -gt 0) { return }
   try {
     $res = Invoke-RestMethod -Uri "$base/music-widget/float/state?token=$token" -TimeoutSec 1
@@ -888,6 +889,7 @@ $form.Controls.Add($ghostToggle)
 $ghostTimer = New-Object System.Windows.Forms.Timer
 $ghostTimer.Interval = 80
 $ghostTimer.Add_Tick({
+  if ($form.IsDisposed -or -not $form.IsHandleCreated) { return }
   if (-not $script:ghost) { return }
   $p = $form.PointToClient([System.Windows.Forms.Cursor]::Position)
   $over = $false
@@ -933,6 +935,7 @@ function Save-FloatPosition {
 $posTimer = New-Object System.Windows.Forms.Timer
 $posTimer.Interval = 500
 $posTimer.Add_Tick({
+  if ($form.IsDisposed) { return }
   if (-not $script:posDirty) { return }
   $script:posDirty = $false
   Save-FloatPosition
@@ -944,6 +947,10 @@ $form.Add_LocationChanged({
 $form.Add_FormClosing({
   $script:posDirty = $false
   Save-FloatPosition
+})
+$form.Add_FormClosed({
+  try { $ghostTimer.Stop(); $ghostTimer.Dispose() } catch {}
+  try { $posTimer.Stop(); $posTimer.Dispose() } catch {}
 })
 $posTimer.Start()
 
